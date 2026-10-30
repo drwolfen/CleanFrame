@@ -16,6 +16,12 @@ Reports from other owners are listed separately in [TV compatibility evidence](c
 
 Developer Mode is enabled. The developer connection needed a full mains power cycle after enabling it. Network address, device identifier, signing material and diagnostic dumps are private local configuration.
 
+## Source switching and clock, verified 30 October 2026
+
+Build 0.6.10 was installed and exercised on the TV. Selecting HDMI 1 or HDMI 4 in All apps switched the TV to that input and left it there; the TV Window API `show` and `setSource` both reported success, the window was hidden and the TV's own viewer app (`org.tizen.tv-viewer`) took the input over. Pressing Home from the input brought CleanFrame back both times. The caption clock showed local time in 24-hour form throughout (`13:42`, `14:22`, `15:02`).
+
+Debug logging from the app needs the host's inbound rule `sudo ufw allow from 192.168.41.0/24 to any port 45994 proto tcp`; without it the app's XHR posts never arrive and the TV looks silent. The log sink is `scratch/tvlog.py` on port 45994. The TV's shell transport only accepts `applist`, `execute`, `appinstall` and `vd_appinstall`; `echo`, `ls` and `cat` return nothing, and backtick command substitution inside an `appinstall tpk` package name fails with `closed`.
+
 ## Current app and identity
 
 CleanFrame 0.6.1 was signed, installed in place and launched on 20 October. The SDK reported installation complete, retained the app in its installed list and returned a successful launch. The author certificate and application identity stayed stable. The original Home/startup recovery snapshot and previous signed 0.6.0 package remain local.

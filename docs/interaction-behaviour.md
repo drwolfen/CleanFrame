@@ -39,7 +39,7 @@ The nine default apps keep their known native IDs. Other installed consumer apps
 
 The panel reads `tizen.application.getAppsInfo` on entry and shows the filtered consumer apps alphabetically. Samsung's visibility flag alone also exposes system utilities, so EP packages, background services, ad players, account utilities, placeholders and duplicates are omitted. Known brands use bundled marks. Other apps use their local installed icon, with initials as a fallback.
 
-The five-column grid scrolls with remote focus. OK launches an app; its On Home badge shows membership. Up from the first row reaches Apps on Home, which opens the editor. An API failure shows a retry and keeps saved Home choices. Browser previews report that installed-app discovery and launching require the TV.
+The five-column grid scrolls with remote focus. Each tile carries an uppercase kind tag (`App` or `Input`) in its top right corner so apps and HDMI sources are distinguishable at a glance, and the name wraps to two lines instead of being cut off. The rows are inset from the grid edges and the focus plate has a 48px radius, so no corner is clipped. OK launches an app; its On Home badge shows membership. Up from the first row reaches Apps on Home, which opens the editor. An API failure shows a retry and keeps saved Home choices. Browser previews report that installed-app discovery and launching require the TV.
 
 ## Apps on Home
 
@@ -77,13 +77,16 @@ Launcher wallpaper is separate from native Art Mode. Runtime photos, materials a
 ## Sources
 
 - [Samsung Application API](https://developer.samsung.com/smarttv/develop/api-references/tizen-web-device-api-references/application-api.html): installed-app discovery and application control.
+- [Samsung TV Window API](https://developer.samsung.com/smarttv/develop/api-references/tizen-web-device-api-references/tvwindow-api.html): switching the main window to a connected HDMI input.
 - [Samsung application termination guide](https://developer.samsung.com/smarttv/develop/guides/fundamentals/terminating-applications.html): exiting is not treated as a deterministic Samsung Home route.
+
+All apps lists HDMI 1 and HDMI 4 after the installed apps, marked with the HDMI icon. Choosing one asks the TV Window API for the current `VIDEOSOURCE` list, matches the entry whose type is `HDMI` and whose number is the port in the tile id, shows the `MAIN` window full screen at the front, and calls `tizen.tvwindow.setSource` with that entry and the `MAIN` type. The privilege `http://tizen.org/privilege/tv.window` and the `http://tizen.org/feature/tv.pip` feature are declared. After a successful switch the window is hidden and the input is handed to the TV's own viewer app (`org.tizen.tv-viewer`) through the same `source` control data, so the viewer takes the foreground and Home can re-launch CleanFrame fresh. If the viewer cannot be launched the app exits instead, which reaches Home the same way. Any key or a return of focus also hides the window, covering the case where neither happened. If the TV Window API is missing, the port is not listed, or show or setSource fails, the app falls back to the `SMSourceAPP` control with the source name, then to launching `SMSourceAPP`, which opens the source menu instead of switching directly.
 
 The native Home operation and startup configuration from 19 October remain separate from this app update. Home from Netflix was confirmed for that configuration; power-on after Netflix remains provisional. Streaming apps retain their own Back navigation. Netflix did not exit on repeated Back in the observed test, so there was no app-exit destination to verify. No global Back interception or key-filter hook was installed. See [TV status](tv-status.md) for device evidence; this behaviour specification is not an installation or visual-verification record for 0.6.0.
 
 ## Clock and rendering
 
-Both layouts show the TV's local time in 12-hour format, without AM/PM or seconds. It updates at the minute boundary and on return to the launcher. No date or clock panel is shown.
+Both layouts show the TV's local time in 24-hour format, without seconds. It updates at the minute boundary and on return to the launcher. No date or clock panel is shown.
 
 Photographic materials and blurred panel backgrounds are generated before packaging and stay aligned with the full-screen image. Photo colour and contrast metadata are also prepared offline. Navigation does not sample image pixels, run an optics engine or apply live backdrop blur. Flat backgrounds use matching light or dark panel colours. Focus feedback uses transforms and opacity; reduced motion removes animated scaling and movement while retaining opacity feedback.
 

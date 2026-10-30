@@ -1,8 +1,9 @@
 {
   "name": "cleanframe",
-  "version": "0.6.1",
+  "version": "0.6.11",
   "private": true,
-  "description": "A personal, uncluttered home interface for Samsung The Frame.",
+  "description": "A personal, uncluttered home interface for Samsung The Frame (fork of nthnclrk/cleanframe).",
+  "author": "drwolfen (fork of Nathan Clark)",
   "scripts": {
     "dev": "python3 scripts/preview.py",
     "check": "npm run lint && python3 scripts/check.py && npm run check:device",

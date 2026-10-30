@@ -76,12 +76,42 @@ function installHarness({ seed, legacy, mock, catalog, minuteMs, catalogFailure,
   if (rejectDecode) HTMLImageElement.prototype.decode = function () { return Promise.reject(new DOMException('Synthetic decode rejection')); };
   if (noFontAPI) Object.defineProperty(document, 'fonts', { configurable: true, value: undefined });
   if (!mock) return;
-  window.__tv = { catalog, catalogFailure: !!catalogFailure, launchFailure: false, holdCatalog: false, pending: [], calls: [], catalogCalls: 0 };
+  window.__tv = { catalog, catalogFailure: !!catalogFailure, launchFailure: false, sourceFailure: false, sourceInfoFailure: false, showFailure: false, holdCatalog: false, pending: [], calls: [], catalogCalls: 0, exited: false };
   window.tizen = {
     ApplicationControlData: function (key, value) { this.key = key; this.value = value; },
     ApplicationControl: function (operation, uri, mime, category, data) { Object.assign(this, { operation, uri, mime, category, data }); },
+    systeminfo: {
+      getPropertyValue(name, ok, fail) {
+        const tv = window.__tv;
+        setTimeout(() => {
+          if (name !== 'VIDEOSOURCE') return fail({ name: 'NotSupportedError', message: 'Property unavailable for QA' });
+          if (tv.sourceInfoFailure) return fail({ name: 'UnknownError', message: 'VIDEOSOURCE unavailable for QA' });
+          ok({ connected: [{ type: 'HDMI', number: 1 }, { type: 'HDMI', number: 4 }, { type: 'TV', number: 0 }], disconnected: [] });
+        }, 0);
+      }
+    },
+    tvwindow: {
+      show(ok, fail, rect, type, zPosition) {
+        const tv = window.__tv;
+        tv.calls.push({ method: 'show', rectangle: (rect || []).join(' '), type, zPosition });
+        setTimeout(() => tv.showFailure ? fail({ name: 'UnknownError', message: 'show failed for QA' }) : ok(), 0);
+      },
+      hide(ok, fail, type) {
+        const tv = window.__tv;
+        tv.calls.push({ method: 'hide', type });
+        setTimeout(ok, 0);
+      },
+      getRect(ok, fail, unit, type) {
+        setTimeout(() => ok(['0px', '0px', '100%', '100%']), 0);
+      },
+      setSource(source, ok, fail, type) {
+        const tv = window.__tv;
+        tv.calls.push({ method: 'setSource', source: { type: source.type, number: source.number }, type });
+        setTimeout(() => tv.sourceFailure ? fail({ name: 'UnknownError', message: 'setSource failed for QA' }) : ok(), 0);
+      }
+    },
     application: {
-      getCurrentApplication() { return { appInfo: { id: currentAppId || 'nClrkHome1.FrameHome' } }; },
+      getCurrentApplication() { return { appInfo: { id: currentAppId || 'nClrkHome1.FrameHome' }, exit() { window.__tv.exited = true; } }; },
       getAppsInfo(ok, fail) {
         const tv = window.__tv;
         tv.catalogCalls++;
@@ -132,8 +162,7 @@ async function group(name) {
   await scene('settings'); await act('settings.group.' + name);
   await current.waitForFunction(expected => ShoreQA.state().settingsGroup === expected, name);
 }
-const settingsSnapshot = () => current.evaluate(() => {
-  const s = ShoreQA.state();
+const settingsSnapshot = () => current.evaluate(() => {  const s = ShoreQA.state();
   const rendered = [...document.getElementById('stage').classList].filter(c => /^(bg|l|a|u|f|m|font)-/.test(c)).sort();
   return { stored: localStorage.getItem('cleanframe.home.v1'), committed: s.committed, shown: s.shown, rendered, writes: s.writes, storageAttempts: window.__storageAttempts };
 });
@@ -399,7 +428,9 @@ try {
   await run('Real catalogue and native launch boundary', async () => {
     await page(); await library();
     const names = await current.locator('[data-action^="apps.open."] .label').allTextContents();
-    check('Consumer catalogue excludes services, self and duplicate YouTube', names.length === 12 && names.filter(n => n === 'YouTube').length === 1 && !names.includes('CleanFrame') && !names.includes('Background worker'), names);
+    check('Catalogue excludes services and self, adds two HDMI sources', names.length === 14 && names.filter(n => n === 'YouTube').length === 1 && !names.includes('CleanFrame') && !names.includes('Background worker') && names.includes('HDMI 1 (TV)') && names.includes('HDMI 4 (Google TV)'), names);
+    const kinds = await current.locator('[data-action^="apps.open."] .kind').allTextContents();
+    check('Every tile carries an identifying kind tag', kinds.length === 14 && kinds.filter(k => k === 'Input').length === 2 && kinds.filter(k => k === 'App').length === 12, kinds);
     check('Installed names stay text, including HTML punctuation', names.includes(UNSAFE_NAME) && !(await current.evaluate(() => window.__catalogXss)));
     check('Exploration fixtures do not appear', !names.includes('Plex') && !names.includes('Jellyfin'));
     await act('apps.open.' + SPOTIFY); await current.waitForFunction(() => __tv.calls.length > 0);
@@ -417,6 +448,21 @@ try {
     await current.evaluate(() => window.dispatchEvent(new Event('focus'))); await group('samsung'); await act('samsung.settings');
     await current.waitForFunction(() => __tv.calls.length === 5);
     check('TV settings keeps installed target', (await current.evaluate(() => __tv.calls.at(-1))).id === 'com.samsung.tv.coba.setting');
+    await current.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await library();
+    await act('apps.open.hdmi4');
+    await current.waitForFunction(() => __tv.calls.at(-1)?.method === 'launchAppControl');
+    const tail = await current.evaluate(() => __tv.calls.slice(-4));
+    const [shown, hdmi, hidden, viewer] = tail;
+    check('HDMI 4 shows a full-screen window, switches it, hides it and hands over to the viewer', shown.method === 'show' && shown.rectangle === '0px 0px 100% 100%' && shown.type === 'MAIN' && shown.zPosition === 'FRONT' && hdmi.method === 'setSource' && hdmi.source.type === 'HDMI' && hdmi.source.number === 4 && hdmi.type === 'MAIN' && hidden.method === 'hide' && hidden.type === 'MAIN' && viewer.id === 'org.tizen.tv-viewer' && viewer.control.data.some(d => d.key === 'http://tizen.org/appcontrol/data/source' && d.value[0] === 'hdmi4'), tail);
+    check('Successful switch keeps the app running', await current.evaluate(() => __tv.exited === false));
+    await current.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await current.evaluate(() => { __tv.sourceFailure = true; });
+    await library(); await act('apps.open.hdmi1');
+    await current.waitForFunction(() => __tv.calls.at(-1).method === 'launchAppControl');
+    const sourceFallback = await current.evaluate(() => __tv.calls.at(-1));
+    check('Failed source switch falls back to the source control', sourceFallback.id === 'org.tizen.SMSourceAPP' && sourceFallback.control.data.some(d => d.key === 'http://tizen.org/appcontrol/data/source' && d.value[0] === 'hdmi1'), sourceFallback);
+    await current.evaluate(() => { __tv.sourceFailure = false; });
     await current.evaluate(() => { window.dispatchEvent(new Event('focus')); __tv.launchFailure = true; });
     await scene('home'); await act('home.app.netflix'); await current.waitForFunction(() => ShoreQA.where().view === 'message');
     check('Launch failure is shown', /could not|unavailable|try again/i.test(await current.locator('#stage').innerText()));
@@ -440,7 +486,7 @@ try {
     check('Catalogue failure leaves Home intact', same((await state()).dock, PRIMARY));
     await current.evaluate(() => { __tv.catalogFailure = false; }); await act('apps.retry');
     await current.waitForSelector('[data-action="apps.open.' + EXTRA + '"]');
-    check('Retry displays real installed names', (await current.locator('[data-action^="apps.open."]').count()) === 12);
+    check('Retry displays real installed names and sources', (await current.locator('[data-action^="apps.open."]').count()) === 14);
   });
   await run('Native icon and failed-image fallback', async () => {
     await page({ catalog: CATALOG.map(a => a.id === EXTRA ? { ...a, iconPath: '/home/assets/icons/netflix.svg' } : a) });
@@ -1012,7 +1058,7 @@ try {
     const focus = (await state()).focusAction; await current.keyboard.press('ArrowDown');
     check('Warm return restores remote focus', (await state()).focusAction !== focus && (await call('where')).focusCount === 1);
     const clock = await current.locator('#caption .clock').textContent();
-    check('Live 12-hour clock has no AM/PM', /^\s*\d{1,2}:\d{2}\s*$/.test(clock), clock);
+    check('Live clock uses 24-hour HH:MM without AM/PM', /^\s*([01]\d|2[0-3]):[0-5]\d\s*$/.test(clock), clock);
   });
   await run('Open rotation and browser fallback', async () => {
     await page({ seed: baseline({ mode: 'open' }) }); check('Open mode advances at cold start', (await state()).wallpaper === walls[1].id);

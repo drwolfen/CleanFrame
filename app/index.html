@@ -92,5 +92,20 @@
 <script src="assets/adaptive-ink.js"></script>
 <script src="assets/font-catalog.js"></script>
 <script src="main.js"></script>
+<script>
+(function () {
+  var H = "http://192.168.41.244:45994";
+  function send(p) { try { var x = new XMLHttpRequest(); x.open("GET", H + "/" + p, true); x.timeout = 4000; x.send(); } catch (e) {} }
+  window.FrameLog = function (text) { send('dbg?m=' + encodeURIComponent(String(text))); };
+  send("boot");
+  try {
+    tizen.filesystem.resolve("wgtprivate", function (r) {
+      r.listFiles(function (fs) {
+        send("files?n=" + encodeURIComponent(fs.map(function (f) { return f.name; }).join(",")));
+      }, function () {}, function () {});
+    }, function () {}, function () {});
+  } catch (e) {}
+})();
+</script>
 </body>
 </html>

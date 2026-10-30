@@ -1,5 +1,7 @@
 # CleanFrame
 
+> **Fork.** This is a fork of [nthnclrk/cleanframe](https://github.com/nthnclrk/cleanframe) by Nathan Clark, MIT. The original interface, tooling and documentation are his work. See [FORK.md](FORK.md) for credits, the target TV (Samsung The Frame 65" 2022, QE65LS03BAUXXH, Tizen 6.5 — not Android) and what this fork changes.
+
 A quieter home screen for Samsung The Frame. Your apps, a photograph and the time, with an interface made for the TV remote.
 
 ![CleanFrame browser preview using the bundled Manrope font](docs/images/cleanframe-dock.jpg)

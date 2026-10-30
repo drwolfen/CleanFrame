@@ -58,6 +58,87 @@
   }
   function home(done) { launchApp('com.samsung.tv.csfs', done); }
   function settings(done) { launchApp('com.samsung.tv.coba.setting', done); }
+  /* Show the main TV window over the app, then point it at the requested input.
+     The SMSourceAPP control only opens the source menu, so it stays the fallback. */
+  var windowShown = false;
+  function resume() {
+    if (!windowShown) return;
+    if (window.FrameLog) window.FrameLog('resume: hiding the TV window');
+    function repaint() {
+      try {
+        var b = document.body;
+        b.style.opacity = '0.999';
+        void b.offsetHeight;
+        requestAnimationFrame(function () { b.style.opacity = ''; });
+      } catch (err) {}
+    }
+    try {
+      tizen.tvwindow.hide(function () {
+        windowShown = false;
+        if (window.FrameLog) window.FrameLog('resume: hidden, hidden=' + document.hidden + ' focus=' + document.hasFocus());
+        repaint();
+        setTimeout(function () {
+          try { tizen.tvwindow.getRect(function (r) { if (window.FrameLog) window.FrameLog('rect after hide ' + JSON.stringify(r)); }, function (e) { if (window.FrameLog) window.FrameLog('rect error ' + (e && (e.message || e.name))); }, 'px', 'MAIN'); } catch (e) {}
+        }, 400);
+      }, function (err) { windowShown = false; if (window.FrameLog) window.FrameLog('resume: hide failed ' + (err && (err.message || err.name) || '')); }, 'MAIN');
+    } catch (err) { windowShown = false; }
+  }
+  function source(name, done) {
+    if (!api()) { unavailable(done); return; }
+    var port = parseInt(String(name).replace(/[^0-9]/g, ''), 10) || 1, finish = bounded(done);
+    function log(text) { if (window.FrameLog) window.FrameLog('source ' + name + ': ' + text); }
+    function fallback(reason) {
+      log('fallback, ' + reason);
+      try {
+        var data = [new tizen.ApplicationControlData('http://tizen.org/appcontrol/data/source', [name])];
+        var control = new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/show', null, null, null, data);
+        api().launchAppControl(control, 'org.tizen.SMSourceAPP', function () { finish(null); }, function () { launchApp('org.tizen.SMSourceAPP', done); });
+      } catch (err) { launchApp('org.tizen.SMSourceAPP', done); }
+    }
+    function exitApp() {
+      setTimeout(function () {
+        try { tizen.application.getCurrentApplication().exit(); log('exited'); } catch (err) { log('exit failed ' + (err && (err.message || err.name) || '')); }
+      }, 400);
+    }
+    /* Hand the input to the TV's own viewer app. It takes the foreground, so the window
+       does not have to stay on top of CleanFrame and Home can re-launch the app. */
+    function openViewer() {
+      try {
+        var data = [new tizen.ApplicationControlData('http://tizen.org/appcontrol/data/source', [name])];
+        var control = new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/show', null, null, null, data);
+        api().launchAppControl(control, 'org.tizen.tv-viewer', function () { log('viewer ok'); finish(null); }, function (err) { log('viewer failed ' + (err && (err.message || err.name) || '')); exitApp(); finish(null); });
+      } catch (err) { log('viewer threw ' + (err && (err.message || err.name) || '')); exitApp(); finish(null); }
+    }
+    function switchTo(info) {
+      try {
+        tizen.tvwindow.show(function () {
+          windowShown = true;
+          log('show ok');
+          try {
+            tizen.tvwindow.setSource(info, function () {
+              log('setSource ok');
+              try { tizen.tvwindow.hide(function () { windowShown = false; log('window hidden'); }, function () { windowShown = false; log('hide failed'); }, 'MAIN'); } catch (err) { windowShown = false; }
+              openViewer();
+            }, function (err) { fallback('setSource ' + (err && (err.message || err.name) || 'failed')); }, 'MAIN');
+          } catch (err) { fallback('setSource threw ' + (err && (err.message || err.name) || '')); }
+        }, function (err) { fallback('show ' + (err && (err.message || err.name) || 'failed')); }, ['0px', '0px', '100%', '100%'], 'MAIN', 'FRONT');
+      } catch (err) { fallback('show threw ' + (err && (err.message || err.name) || '')); }
+    }
+    if (!(window.tizen && tizen.tvwindow && tizen.systeminfo && tizen.systeminfo.getPropertyValue)) { fallback('no TV Window API'); return; }
+    try {
+      tizen.systeminfo.getPropertyValue('VIDEOSOURCE', function (info) {
+        var list = (info && info.connected || []).concat(info && info.disconnected || []), match = null, i;
+        for (i = 0; i < list.length; i++) {
+          if (!list[i]) continue;
+          log('video source ' + list[i].type + ':' + list[i].number);
+          if (String(list[i].type) === 'HDMI' && Number(list[i].number) === port) { match = list[i]; break; }
+        }
+        if (match) { switchTo(match); return; }
+        log('port ' + port + ' not listed, trying a plain source object');
+        switchTo({ type: 'HDMI', number: port });
+      }, function (err) { fallback('VIDEOSOURCE ' + (err && (err.message || err.name) || 'failed')); });
+    } catch (err) { fallback(err && (err.message || err.name) || 'VIDEOSOURCE threw'); }
+  }
   function apps(done) {
     if (!api()) { unavailable(done); return; }
     // Large installed catalogues can take longer than a launch response.
@@ -80,5 +161,5 @@
       }, function (err) { finish(failure(err)); });
     } catch (err) { finish(failure(err)); }
   }
-  window.FrameDevice = { launch: launch, launchApp: launchApp, art: art, home: home, settings: settings, apps: apps };
+  window.FrameDevice = { launch: launch, launchApp: launchApp, art: art, home: home, settings: settings, source: source, resume: resume, apps: apps };
 }());
