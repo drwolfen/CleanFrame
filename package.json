@@ -1,6 +1,6 @@
 {
   "name": "cleanframe",
-  "version": "0.6.11",
+  "version": "0.6.18",
   "private": true,
   "description": "A personal, uncluttered home interface for Samsung The Frame (fork of nthnclrk/cleanframe).",
   "author": "drwolfen (fork of Nathan Clark)",

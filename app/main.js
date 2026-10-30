@@ -36,6 +36,8 @@
   ];
   var KEY = 'cleanframe.home.v1', storageOk = true, catalog = { loading: false, loaded: false, error: null, request: 0, revision: 0 };
   var QA = window.ShoreQA = { minuteMs: window.ShoreQA && window.ShoreQA.minuteMs || 60000 };
+  var dbgHome = -1, dbgTile = -1, dbgPlate = '';
+  function dbg(text) { if (window.FrameLog) window.FrameLog('dbg ' + text); }
   var FONTS = {
     manrope: { name: 'Manrope', family: 'Manrope', display: 600, ui: 500, clock: 500 },
     montreal: { name: 'Neue Montreal', family: 'Study Montreal', display: 300, ui: 400, clock: 300 },
@@ -1249,6 +1251,11 @@
     }
     plate.className = 'plate' + (!n || empty || hs.zone === null ? '' : hs.lifted ? ' on-lift' : tileFocus ? ' on-focus' : tileSel ? ' on-sel' : '');
     plate.style.transform = 'translate3d(' + (anchor * g.pitch) + 'px,0,0)';
+    if (plate.className.indexOf('on-focus') >= 0 && dbgHome !== anchor) {
+      dbgHome = anchor;
+      var pf = plate.querySelector('.plate-fill'), pr = plate.getBoundingClientRect();
+      dbg('home plate r=' + (pf ? getComputedStyle(pf).borderRadius : 'none') + ' w=' + pr.width + ' h=' + pr.height);
+    }
 
     cueL.style.left = (g.x - 72) + 'px'; cueR.style.left = (g.x + g.w + 24) + 'px';
     cueL.style.top = cueR.style.top = (g.y + g.h / 2 - 24) + 'px';
@@ -1306,6 +1313,11 @@
     }
     fieldTransform(phFields[photoPlateIndex], 112, y, width, height);
     phPlates[photoPlateIndex].className = 'ph-plate is-current' + (state ? ' ' + state : '');
+    if (state === 'on-focus' && dbgPlate !== id) {
+      dbgPlate = id;
+      var lpl = phPlates[photoPlateIndex], lpr = lpl.getBoundingClientRect();
+      dbg('list plate r=' + getComputedStyle(lpl).borderRadius + ' w=' + lpr.width + ' h=' + lpr.height);
+    }
   }
   function fieldTransform(el, x, y, width, height) {
     el._placement = { x: x, y: y, width: width, height: height };
@@ -1527,8 +1539,13 @@
     }
   };
   function gridTileHtml(id) {
-    var a = app(id), kind = a.source ? 'Input' : 'App', state = onHome(id) ? badge(true) + '<span>On Home</span>' : '';
-    return '<span class="panel-content">' + appMark(a, 120, 72, 58) + '<span class="kind">' + kind + '</span><span class="label">' + esc(a.name) + '</span></span><span class="state">' + state + '</span>';
+    var a = app(id), label = a.name, kind = '', state = onHome(id) ? badge(true) + '<span>On Home</span>' : '', open;
+    if (a.source) {
+      open = a.name.indexOf(' (');
+      if (open > 0 && a.name.charAt(a.name.length - 1) === ')') { label = a.name.slice(0, open); kind = a.name.slice(open + 2, -1); }
+      else kind = 'Input';
+    }
+    return '<span class="panel-content"><span class="glow"></span>' + appMark(a, 120, 72, 58) + (kind ? '<span class="kind">' + esc(kind) + '</span>' : '') + '<span class="label">' + esc(label) + '</span></span><span class="state">' + state + '</span>';
   }
   var FILLS = {
     apps: function (t, el) {
@@ -1548,6 +1565,11 @@
         attrs(tile, 'grid', i, 'apps.open.' + it.id);
       });
       el.grid.style.transform = 'translate3d(0,' + (-t.top * GRID_ROW) + 'px,0)';
+      if (f.zone === 'grid' && dbgTile !== f.i) {
+        dbgTile = f.i;
+        var ft = el.grid.querySelector('.gt.is-focus'), lb = ft && ft.querySelector('.label'), gl = ft && ft.querySelector('.glow'), cs = lb && getComputedStyle(lb);
+        dbg('tile ' + f.i + ' label=' + (lb ? JSON.stringify(lb.textContent) : 'none') + ' h=' + (cs ? cs.height : '-') + ' w=' + (cs ? cs.width : '-') + ' op=' + (cs ? cs.opacity : '-') + ' disp=' + (cs ? cs.display : '-') + ' glowR=' + (gl ? getComputedStyle(gl).borderRadius : '-') + ' tileR=' + (ft ? getComputedStyle(ft).borderRadius : '-'));
+      }
       el.view.className = 'grid-view' + (t.top > 0 ? ' more-before' : '') + (rows - t.top > vis ? ' more-after' : '');
       el.before.className = 'row-cue grid-before' + (t.top > 0 ? ' is-on' : '');
       el.after.className = 'row-cue grid-after' + (rows - t.top > vis ? ' is-on' : '');

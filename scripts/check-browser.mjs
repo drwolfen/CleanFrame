@@ -428,9 +428,19 @@ try {
   await run('Real catalogue and native launch boundary', async () => {
     await page(); await library();
     const names = await current.locator('[data-action^="apps.open."] .label').allTextContents();
-    check('Catalogue excludes services and self, adds two HDMI sources', names.length === 14 && names.filter(n => n === 'YouTube').length === 1 && !names.includes('CleanFrame') && !names.includes('Background worker') && names.includes('HDMI 1 (TV)') && names.includes('HDMI 4 (Google TV)'), names);
+    check('Catalogue excludes services and self, adds two HDMI sources', names.length === 14 && names.filter(n => n === 'YouTube').length === 1 && !names.includes('CleanFrame') && !names.includes('Background worker') && names.includes('HDMI 1') && names.includes('HDMI 4'), names);
     const kinds = await current.locator('[data-action^="apps.open."] .kind').allTextContents();
-    check('Every tile carries an identifying kind tag', kinds.length === 14 && kinds.filter(k => k === 'Input').length === 2 && kinds.filter(k => k === 'App').length === 12, kinds);
+    check('Only HDMI tiles carry a device kind tag', kinds.length === 2 && kinds.slice().sort().join() === 'Google TV,TV', kinds);
+    await current.evaluate(() => ShoreQA.nav('down'));
+    check('Focus plate is a separate rounded fill, not the tile background', await current.evaluate(() => {
+      const g = document.querySelector('.gt.is-focus .glow');
+      return !!g && getComputedStyle(g).borderRadius === '48px';
+    }));
+    check('Home focus plate is a rounded child fill', await current.evaluate(() => {
+      const p = document.querySelector('#plate .plate-fill');
+      return !!p && getComputedStyle(p).borderRadius === '100px';
+    }));
+    check('Tile labels are laid out wide enough to show text', await current.evaluate(() => [...document.querySelectorAll('.gt .label')].every(l => l.getBoundingClientRect().width > 200)));
     check('Installed names stay text, including HTML punctuation', names.includes(UNSAFE_NAME) && !(await current.evaluate(() => window.__catalogXss)));
     check('Exploration fixtures do not appear', !names.includes('Plex') && !names.includes('Jellyfin'));
     await act('apps.open.' + SPOTIFY); await current.waitForFunction(() => __tv.calls.length > 0);

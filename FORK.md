@@ -19,8 +19,9 @@ Credit for the interface, the build and check tooling, the native Home helper an
 
 - HDMI 1 and HDMI 4 entries in All apps that switch the TV input through the TV Window API and hand the picture to the TV's own viewer app (`org.tizen.tv-viewer`), with the `SMSourceAPP` control and a plain launch as fallbacks
 - 24-hour clock, zero-padded, no AM/PM
+- Focus highlights drawn as masked fills on the List plate, Dock plate and All apps tile, so the corners stay round on the TV's compositing where a plain `border-radius` renders square
 - Rounded All apps focus plate, with rows inset from the grid edges so no corner is clipped
-- An identifying kind tag (`App` / `Input`) on every All apps tile, and names that wrap to two lines instead of being cut off
+- All apps tile names laid out on an explicit width, plus the connected device (`TV`, `Google TV`) as a tag on the HDMI tiles
 - A LAN log sink and diagnostic logging in the app
 - Fork notes, credits and target-device records
 

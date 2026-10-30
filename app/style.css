@@ -97,13 +97,16 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .shelf.fade-l.fade-r{-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,.2),#000 132px,#000 calc(100% - 132px),rgba(0,0,0,.2));mask-image:linear-gradient(to right,rgba(0,0,0,.2),#000 132px,#000 calc(100% - 132px),rgba(0,0,0,.2))}
 .track{position:absolute;left:0;top:0;height:232px;transition:transform var(--t) var(--ease);will-change:transform}
 .plate{position:absolute;left:0;top:16px;width:288px;height:200px;border-radius:100px;opacity:0;transition:transform var(--t) var(--ease),opacity 120ms linear;will-change:transform}
-.plate.on-focus{opacity:1;background:var(--plate);box-shadow:var(--plate-edge)}
-.plate.on-sel{opacity:1;background:rgba(255,255,255,.11)}
-.plate.on-lift{opacity:1;background:var(--lift);box-shadow:var(--plate-edge)}
-.m-frost .dock .plate.on-focus{background:linear-gradient(170deg,rgba(255,255,255,.26),rgba(255,255,255,.08) 58%,rgba(255,255,255,.10))}
-.m-frost .dock .plate.on-lift{background:linear-gradient(170deg,rgba(255,255,255,.34),rgba(255,255,255,.14) 58%,rgba(255,255,255,.16))}
-.bg-photo.db-quiet.m-frost .dock .plate.on-focus{background:linear-gradient(170deg,rgba(255,255,255,.24),rgba(255,255,255,0) 52%,rgba(12,10,8,.08))}
-.bg-photo.db-quiet.m-soft .dock .plate.on-focus,.bg-photo.db-quiet.m-tint .dock .plate.on-focus{background:linear-gradient(170deg,rgba(255,255,255,.30),rgba(255,255,255,.10) 52%,rgba(255,255,255,.08))}
+.plate-fill{position:absolute;inset:0;border-radius:100px;background:var(--plate);box-shadow:var(--plate-edge);-webkit-mask-image:radial-gradient(circle 100px at 100px 100px,#000 99%,transparent 100%),radial-gradient(circle 100px at calc(100% - 100px) 100px,#000 99%,transparent 100%),radial-gradient(circle 100px at 100px calc(100% - 100px),#000 99%,transparent 100%),radial-gradient(circle 100px at calc(100% - 100px) calc(100% - 100px),#000 99%,transparent 100%),linear-gradient(to right,transparent 0,transparent 100px,#000 100px,#000 calc(100% - 100px),transparent calc(100% - 100px),transparent 100%),linear-gradient(to bottom,transparent 0,transparent 100px,#000 100px,#000 calc(100% - 100px),transparent calc(100% - 100px),transparent 100%);mask-image:radial-gradient(circle 100px at 100px 100px,#000 99%,transparent 100%),radial-gradient(circle 100px at calc(100% - 100px) 100px,#000 99%,transparent 100%),radial-gradient(circle 100px at 100px calc(100% - 100px),#000 99%,transparent 100%),radial-gradient(circle 100px at calc(100% - 100px) calc(100% - 100px),#000 99%,transparent 100%),linear-gradient(to right,transparent 0,transparent 100px,#000 100px,#000 calc(100% - 100px),transparent calc(100% - 100px),transparent 100%),linear-gradient(to bottom,transparent 0,transparent 100px,#000 100px,#000 calc(100% - 100px),transparent calc(100% - 100px),transparent 100%)}
+.plate.on-focus{opacity:1}
+.plate.on-sel{opacity:1}
+.plate.on-sel .plate-fill{background:rgba(255,255,255,.11)}
+.plate.on-lift{opacity:1}
+.plate.on-lift .plate-fill{background:var(--lift);box-shadow:var(--plate-edge)}
+.m-frost .dock .plate.on-focus .plate-fill{background:linear-gradient(170deg,rgba(255,255,255,.26),rgba(255,255,255,.08) 58%,rgba(255,255,255,.10))}
+.m-frost .dock .plate.on-lift .plate-fill{background:linear-gradient(170deg,rgba(255,255,255,.34),rgba(255,255,255,.14) 58%,rgba(255,255,255,.16))}
+.bg-photo.db-quiet.m-frost .dock .plate.on-focus .plate-fill{background:linear-gradient(170deg,rgba(255,255,255,.24),rgba(255,255,255,0) 52%,rgba(12,10,8,.08))}
+.bg-photo.db-quiet.m-soft .dock .plate.on-focus .plate-fill,.bg-photo.db-quiet.m-tint .dock .plate.on-focus .plate-fill{background:linear-gradient(170deg,rgba(255,255,255,.30),rgba(255,255,255,.10) 52%,rgba(255,255,255,.08))}
 .tile{position:absolute;left:0;top:16px;width:288px;height:200px;border-radius:100px;transition:transform var(--t) var(--ease)}
 .tile.is-outside-icon{opacity:0;pointer-events:none}
 .at-arrange .tile:not(.is-focus):not(.is-lifted){background:rgba(255,255,255,.08)}
@@ -183,7 +186,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .bg-photo.f-type .ph-row.is-sel .ph-group{opacity:.92}
 .bg-photo.f-type .ph-row.is-focus .ph-group,.bg-photo.f-type .ph-row.is-lifted .ph-group{opacity:1}
 .bg-photo.f-type .ph-row.k-ph .ph-group{opacity:.5}
-.ph-plate{position:absolute;z-index:1;left:112px;top:0;width:360px;height:134px;border-radius:38px;overflow:hidden;opacity:0;transition:opacity 160ms linear;transform:translateZ(0)}
+.ph-plate{position:absolute;z-index:1;left:112px;top:0;width:360px;height:134px;border-radius:38px;overflow:hidden;opacity:0;transition:opacity 160ms linear;transform:translateZ(0);-webkit-mask-image:radial-gradient(circle 38px at 38px 38px,#000 99%,transparent 100%),radial-gradient(circle 38px at calc(100% - 38px) 38px,#000 99%,transparent 100%),radial-gradient(circle 38px at 38px calc(100% - 38px),#000 99%,transparent 100%),radial-gradient(circle 38px at calc(100% - 38px) calc(100% - 38px),#000 99%,transparent 100%),linear-gradient(to right,transparent 0,transparent 38px,#000 38px,#000 calc(100% - 38px),transparent calc(100% - 38px),transparent 100%),linear-gradient(to bottom,transparent 0,transparent 38px,#000 38px,#000 calc(100% - 38px),transparent calc(100% - 38px),transparent 100%);mask-image:radial-gradient(circle 38px at 38px 38px,#000 99%,transparent 100%),radial-gradient(circle 38px at calc(100% - 38px) 38px,#000 99%,transparent 100%),radial-gradient(circle 38px at 38px calc(100% - 38px),#000 99%,transparent 100%),radial-gradient(circle 38px at calc(100% - 38px) calc(100% - 38px),#000 99%,transparent 100%),linear-gradient(to right,transparent 0,transparent 38px,#000 38px,#000 calc(100% - 38px),transparent calc(100% - 38px),transparent 100%),linear-gradient(to bottom,transparent 0,transparent 38px,#000 38px,#000 calc(100% - 38px),transparent calc(100% - 38px),transparent 100%)}
 .ph-plate.on-focus,.ph-plate.on-lift{opacity:1}
 .ph-plate.on-sel{opacity:.5}
 .ph-plate.is-outgoing{opacity:0}
@@ -259,10 +262,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .grid-after{top:1000px}
 .grid-in{position:absolute;left:0;top:24px;width:1696px;transition:transform 220ms var(--ease);will-change:transform}
 .gt{position:absolute;left:0;top:0;width:320px;height:216px;border-radius:48px;transition:background-color 140ms linear}
-.gt.is-focus{background:var(--plate);box-shadow:var(--plate-edge)}
+.glow{position:absolute;inset:0;border-radius:48px;background:var(--plate);box-shadow:var(--plate-edge);opacity:0;transition:opacity 140ms linear;pointer-events:none;-webkit-mask-image:radial-gradient(circle 48px at 48px 48px,#000 99%,transparent 100%),radial-gradient(circle 48px at calc(100% - 48px) 48px,#000 99%,transparent 100%),radial-gradient(circle 48px at 48px calc(100% - 48px),#000 99%,transparent 100%),radial-gradient(circle 48px at calc(100% - 48px) calc(100% - 48px),#000 99%,transparent 100%),linear-gradient(to right,transparent 0 48px,#000 48px calc(100% - 48px),transparent calc(100% - 48px)),linear-gradient(to bottom,transparent 0,transparent 48px,#000 48px,#000 calc(100% - 48px),transparent calc(100% - 48px),transparent 100%);mask-image:radial-gradient(circle 48px at 48px 48px,#000 99%,transparent 100%),radial-gradient(circle 48px at calc(100% - 48px) 48px,#000 99%,transparent 100%),radial-gradient(circle 48px at 48px calc(100% - 48px),#000 99%,transparent 100%),radial-gradient(circle 48px at calc(100% - 48px) calc(100% - 48px),#000 99%,transparent 100%),linear-gradient(to right,transparent 0,transparent 48px,#000 48px,#000 calc(100% - 48px),transparent calc(100% - 48px),transparent 100%),linear-gradient(to bottom,transparent 0,transparent 48px,#000 48px,#000 calc(100% - 48px),transparent calc(100% - 100px),transparent 100%)}
+.gt.is-focus .glow{opacity:1}
 .gt .mark{position:absolute;left:100px;top:26px;opacity:.88;transition:opacity 160ms linear,transform var(--t) var(--ease)}
 .gt.is-focus .mark{opacity:1;transform:translateY(-3px) scale(1.04)}
-.gt .label{position:absolute;left:14px;right:14px;top:100px;max-height:76px;text-align:center;font-size:30px;line-height:36px;font-weight:500;letter-spacing:-.4px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.gt .label{position:absolute;left:14px;width:292px;top:100px;text-align:center;font-size:30px;line-height:36px;font-weight:500;letter-spacing:-.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gt .kind{position:absolute;right:14px;top:12px;font-size:22px;line-height:26px;font-weight:500;letter-spacing:.6px;text-transform:uppercase;color:var(--mute)}
 .gt .state{position:absolute;left:14px;top:12px;height:26px;display:flex;align-items:center;gap:6px;font-size:22px;line-height:26px;font-weight:500;color:var(--mute);white-space:nowrap}
 .gt.is-focus .kind,.gt.is-focus .state{color:var(--ink)}
@@ -294,6 +298,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .er-name .er-text{min-width:0}
 .f-type .sheet .gt,.f-type .sheet .er-name,.f-type .sheet .eo,.f-type .sheet .sc{background:none;box-shadow:none;opacity:.70;transition:opacity 160ms linear,transform var(--t) var(--ease)}
 .f-type .sheet .gt.is-focus,.f-type .sheet .er-name.is-focus,.f-type .sheet .eo.is-focus,.f-type .sheet .sc.is-focus,.f-type .sheet .sc.is-lifted,.f-type .sheet .er.is-lifted .er-name{background:none;box-shadow:none;opacity:1}
+.f-type .sheet .gt .glow{opacity:0}
 .f-type .sheet .gt .mark,.f-type .sheet .sc .mark{opacity:1;transform:none}
 .f-type .sheet .gt.is-focus .panel-content,.f-type .sheet .sc.is-focus .panel-content{transform:scale(1.05)}
 .f-type .sheet .er-name.is-focus .panel-content,.f-type .sheet .eo.is-focus .panel-content{transform:scale(1.03)}
@@ -538,7 +543,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 @media(prefers-reduced-motion:reduce){.wallpaper-rows{transition:none}}
 @media(prefers-reduced-motion:reduce){.panel-content,.ph-group,.tile-content,.u-content,.util-focus-label,.quiet-utils .u .ico{transform:none!important}.tile-content{transition:opacity 120ms linear!important}}
 
-.at-appearance .plate.on-sel,.at-wallpaper .plate.on-sel{opacity:.5;background:var(--plate);box-shadow:var(--plate-edge)}
+.at-appearance .plate.on-sel,.at-wallpaper .plate.on-sel{opacity:.5}
+.at-appearance .plate.on-sel .plate-fill,.at-wallpaper .plate.on-sel .plate-fill{background:var(--plate);box-shadow:var(--plate-edge)}
 
 /* Header utilities share Type/Glass focus; commands keep their solid focus. */
 .s-head .btn,.header-utils .u{position:relative;background:none;color:var(--mute);box-shadow:none;transition:transform 140ms var(--ease),color 140ms linear}
