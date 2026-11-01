@@ -90,7 +90,11 @@
 (function () {
   var H = "http://192.168.41.244:45994";
   function send(p) { try { var x = new XMLHttpRequest(); x.open("GET", H + "/" + p, true); x.timeout = 4000; x.send(); } catch (e) {} }
-  window.FrameLog = function (text) { send('dbg?m=' + encodeURIComponent(String(text))); };
+  // The sink is a LAN debug aid, not part of the app. Enable it only on a real
+  // TV (the browser preview and the QA harness must not probe 192.168.41.244).
+  var tv = window.tizen && window.tizen.tvwindow;
+  window.FrameLog = tv && !window.__tv ? function (text) { send('dbg?m=' + encodeURIComponent(String(text))); } : function () {};
+  if (!tv || window.__tv) return;
   send("boot");
   try {
     tizen.filesystem.resolve("wgtprivate", function (r) {

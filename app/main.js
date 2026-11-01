@@ -1254,7 +1254,7 @@
     if (plate.className.indexOf('on-focus') >= 0 && dbgHome !== anchor) {
       dbgHome = anchor;
       var pf = plate.querySelector('.plate-fill'), pr = plate.getBoundingClientRect();
-      dbg('home plate r=' + (pf ? getComputedStyle(pf).borderRadius : 'none') + ' w=' + pr.width + ' h=' + pr.height);
+      dbg('home plate r=' + (pf ? window.getComputedStyle(pf).borderRadius : 'none') + ' w=' + pr.width + ' h=' + pr.height);
     }
 
     cueL.style.left = (g.x - 72) + 'px'; cueR.style.left = (g.x + g.w + 24) + 'px';
@@ -1316,7 +1316,7 @@
     if (state === 'on-focus' && dbgPlate !== id) {
       dbgPlate = id;
       var lpl = phPlates[photoPlateIndex], lpr = lpl.getBoundingClientRect();
-      dbg('list plate r=' + getComputedStyle(lpl).borderRadius + ' w=' + lpr.width + ' h=' + lpr.height);
+      dbg('list plate r=' + window.getComputedStyle(lpl).borderRadius + ' w=' + lpr.width + ' h=' + lpr.height);
     }
   }
   function fieldTransform(el, x, y, width, height) {
@@ -1567,8 +1567,8 @@
       el.grid.style.transform = 'translate3d(0,' + (-t.top * GRID_ROW) + 'px,0)';
       if (f.zone === 'grid' && dbgTile !== f.i) {
         dbgTile = f.i;
-        var ft = el.grid.querySelector('.gt.is-focus'), lb = ft && ft.querySelector('.label'), gl = ft && ft.querySelector('.glow'), cs = lb && getComputedStyle(lb);
-        dbg('tile ' + f.i + ' label=' + (lb ? JSON.stringify(lb.textContent) : 'none') + ' h=' + (cs ? cs.height : '-') + ' w=' + (cs ? cs.width : '-') + ' op=' + (cs ? cs.opacity : '-') + ' disp=' + (cs ? cs.display : '-') + ' glowR=' + (gl ? getComputedStyle(gl).borderRadius : '-') + ' tileR=' + (ft ? getComputedStyle(ft).borderRadius : '-'));
+        var ft = el.grid.querySelector('.gt.is-focus'), lb = ft && ft.querySelector('.label'), gl = ft && ft.querySelector('.glow'), cs = lb && window.getComputedStyle(lb);
+        dbg('tile ' + f.i + ' label=' + (lb ? JSON.stringify(lb.textContent) : 'none') + ' h=' + (cs ? cs.height : '-') + ' w=' + (cs ? cs.width : '-') + ' op=' + (cs ? cs.opacity : '-') + ' disp=' + (cs ? cs.display : '-') + ' glowR=' + (gl ? window.getComputedStyle(gl).borderRadius : '-') + ' tileR=' + (ft ? window.getComputedStyle(ft).borderRadius : '-'));
       }
       el.view.className = 'grid-view' + (t.top > 0 ? ' more-before' : '') + (rows - t.top > vis ? ' more-after' : '');
       el.before.className = 'row-cue grid-before' + (t.top > 0 ? ' is-on' : '');

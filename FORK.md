@@ -27,7 +27,7 @@ Credit for the interface, the build and check tooling, the native Home helper an
 
 ## Tooling
 
-Written with **DeepSeek-V4.1-Flash-1017-UNCENSORED** running in Hermes Agent, driving the browser check harness, the packaging script and `sdb` against the TV. The browser suite has 348 checks; the device behaviour above was confirmed on the TV named here.
+Written with **DeepSeek-V4.1-Flash-1017-UNCENSORED** running in Hermes Agent, driving the browser check harness, the packaging script and `sdb` against the TV. The browser suite has 408 checks; the device behaviour above was confirmed on the TV named here.
 
 ## Upstream
 

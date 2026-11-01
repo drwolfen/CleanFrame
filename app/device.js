@@ -69,7 +69,7 @@
         var b = document.body;
         b.style.opacity = '0.999';
         void b.offsetHeight;
-        requestAnimationFrame(function () { b.style.opacity = ''; });
+        window.requestAnimationFrame(function () { b.style.opacity = ''; });
       } catch (err) {}
     }
     try {
