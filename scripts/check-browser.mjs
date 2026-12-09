@@ -42,7 +42,7 @@ async function run(name, fn) {
 async function closePage() { if (current) { current.__closing = true; await current.close(); current = null; } }
 
 // Production still calls its unmodified device.js adapter.
-function installHarness({ seed, legacy, mock, catalog, minuteMs, catalogFailure, noFontAPI, storageFailure, currentAppId, initiallyHidden, pauseHiddenFrames, rejectDecode }) {
+function installHarness({ seed, legacy, mock, catalog, minuteMs, catalogFailure, noFontAPI, storageFailure, currentAppId, initiallyHidden, pauseHiddenFrames, rejectDecode, inputUnavailable }) {
   if (!sessionStorage.getItem('__cleanframe_seeded')) {
     if (seed !== undefined) localStorage.setItem('cleanframe.home.v1', typeof seed === 'string' ? seed : JSON.stringify(seed));
     if (legacy !== undefined) localStorage.setItem('cleanframe.shore.v1', typeof legacy === 'string' ? legacy : JSON.stringify(legacy));
@@ -76,40 +76,27 @@ function installHarness({ seed, legacy, mock, catalog, minuteMs, catalogFailure,
   if (rejectDecode) HTMLImageElement.prototype.decode = function () { return Promise.reject(new DOMException('Synthetic decode rejection')); };
   if (noFontAPI) Object.defineProperty(document, 'fonts', { configurable: true, value: undefined });
   if (!mock) return;
-  window.__tv = { catalog, catalogFailure: !!catalogFailure, launchFailure: false, sourceFailure: false, sourceInfoFailure: false, showFailure: false, holdCatalog: false, pending: [], calls: [], catalogCalls: 0, exited: false };
+  window.__tv = {
+    catalog,
+    catalogFailure: !!catalogFailure,
+    launchFailure: false,
+    sourceFailure: false,
+    sourceInfoFailure: false,
+    inputDiscoveryFailure: false,
+    showFailure: false,
+    holdCatalog: false,
+    holdInputs: false,
+    pending: [],
+    inputRequests: [],
+    calls: [],
+    catalogCalls: 0,
+    exited: false,
+    currentInput: 2,
+    videoSources: { connected: [{ type: 'HDMI', number: 2 }], disconnected: [{ type: 'HDMI', number: 1 }, { type: 'HDMI', number: 3 }] }
+  };
   window.tizen = {
     ApplicationControlData: function (key, value) { this.key = key; this.value = value; },
     ApplicationControl: function (operation, uri, mime, category, data) { Object.assign(this, { operation, uri, mime, category, data }); },
-    systeminfo: {
-      getPropertyValue(name, ok, fail) {
-        const tv = window.__tv;
-        setTimeout(() => {
-          if (name !== 'VIDEOSOURCE') return fail({ name: 'NotSupportedError', message: 'Property unavailable for QA' });
-          if (tv.sourceInfoFailure) return fail({ name: 'UnknownError', message: 'VIDEOSOURCE unavailable for QA' });
-          ok({ connected: [{ type: 'HDMI', number: 1 }, { type: 'HDMI', number: 4 }, { type: 'TV', number: 0 }], disconnected: [] });
-        }, 0);
-      }
-    },
-    tvwindow: {
-      show(ok, fail, rect, type, zPosition) {
-        const tv = window.__tv;
-        tv.calls.push({ method: 'show', rectangle: (rect || []).join(' '), type, zPosition });
-        setTimeout(() => tv.showFailure ? fail({ name: 'UnknownError', message: 'show failed for QA' }) : ok(), 0);
-      },
-      hide(ok, fail, type) {
-        const tv = window.__tv;
-        tv.calls.push({ method: 'hide', type });
-        setTimeout(ok, 0);
-      },
-      getRect(ok, fail, unit, type) {
-        setTimeout(() => ok(['0px', '0px', '100%', '100%']), 0);
-      },
-      setSource(source, ok, fail, type) {
-        const tv = window.__tv;
-        tv.calls.push({ method: 'setSource', source: { type: source.type, number: source.number }, type });
-        setTimeout(() => tv.sourceFailure ? fail({ name: 'UnknownError', message: 'setSource failed for QA' }) : ok(), 0);
-      }
-    },
     application: {
       getCurrentApplication() { return { appInfo: { id: currentAppId || 'nClrkHome1.FrameHome' }, exit() { window.__tv.exited = true; } }; },
       getAppsInfo(ok, fail) {
@@ -128,6 +115,43 @@ function installHarness({ seed, legacy, mock, catalog, minuteMs, catalogFailure,
       }
     }
   };
+  if (!inputUnavailable) {
+    tizen.systeminfo = {
+      getPropertyValue(name, ok, fail) {
+        const tv = window.__tv;
+        const finish = () => {
+          if (name !== 'VIDEOSOURCE') return fail({ name: 'NotSupportedError', message: 'Property unavailable for QA' });
+          if (tv.sourceInfoFailure || tv.inputDiscoveryFailure) return fail({ name: 'SecurityError', message: 'VIDEOSOURCE unavailable for QA' });
+          ok(tv.videoSources);
+        };
+        if (tv.holdInputs) tv.inputRequests.push(finish); else setTimeout(finish, 0);
+      }
+    };
+    tizen.tvwindow = {
+      show(ok, fail, rect, type, zPosition) {
+        const tv = window.__tv;
+        tv.calls.push({ method: 'show', rectangle: (rect || []).join(' '), type, zPosition });
+        setTimeout(() => tv.showFailure ? fail({ name: 'UnknownError', message: 'show failed for QA' }) : ok(), 0);
+      },
+      hide(ok, fail, type) {
+        const tv = window.__tv;
+        tv.calls.push({ method: 'hide', type });
+        setTimeout(ok, 0);
+      },
+      getRect(ok, fail, unit, type) {
+        setTimeout(() => ok(['0px', '0px', '100%', '100%']), 0);
+      },
+      getSource() { return { type: 'HDMI', number: window.__tv.currentInput }; },
+      setSource(source, ok, fail, type) {
+        const tv = window.__tv;
+        tv.calls.push({ method: 'setSource', number: source.number, source: { type: source.type, number: source.number }, type });
+        setTimeout(() => {
+          if (tv.sourceFailure) fail({ name: 'SecurityError', message: 'setSource failed for QA' });
+          else { tv.currentInput = source.number; ok(source); }
+        }, 0);
+      }
+    };
+  }
 }
 async function page(options = {}, setup) {
   current = await preview.browser.newPage({ viewport: { width: 1920, height: 1080 } });
@@ -424,6 +448,48 @@ try {
       });
       check('Wallpaper name and count retain their separation at ' + width, Math.abs(caption - 24) < .5, caption);
     }
+  });
+  await run('HDMI input chooser and recovery', async () => {
+    await page();
+    for (const width of [1920, 1280]) for (const layout of ['dock', 'list']) {
+      await current.setViewportSize({ width, height: width * 9 / 16 }); await look({ layout });
+      await group('samsung'); await act('samsung.inputs');
+      await current.waitForSelector('[data-action="input.1"]');
+      const entries = await current.locator('.section-inputs .setting-choice').allTextContents();
+      check('Inputs reflect actual ports and sleeping/active status ' + layout + '/' + width,
+        entries.length === 3 && entries.some(x => /HDMI 1.*Disconnected/.test(x)) && entries.some(x => /HDMI 2.*Active/.test(x)) && !entries.some(x => /HDMI 4/.test(x)), entries);
+      check('Inputs fit and retain one focus ' + layout + '/' + width, await current.locator('.section-inputs .setting-choice').evaluateAll(elements => {
+        const stage = document.getElementById('stage').getBoundingClientRect();
+        return ShoreQA.where().focusCount === 1 && elements.every(e => { const r=e.getBoundingClientRect(); return r.top>=stage.top && r.bottom<=stage.bottom && r.left>=stage.left && r.right<=stage.right; });
+      }));
+      await current.screenshot({ path: out + 'inputs-' + layout + '-' + width + '.png' });
+      await nav('back');
+      check('Inputs Back returns to Samsung entry ' + layout + '/' + width, (await state()).settingsGroup === 'samsung' && (await state()).focusAction === 'samsung.inputs');
+    }
+    await act('samsung.inputs'); await current.waitForSelector('[data-action="input.1"]');
+    await act('input.1'); await current.waitForFunction(() => __tv.calls.some(c => c.id === 'org.tizen.tv-viewer'));
+    check('Sleeping input selects its exact port before viewer handoff', await current.evaluate(() => __tv.calls[0].method === 'setSource' && __tv.calls[0].number === 1 && __tv.calls[1].id === 'org.tizen.tv-viewer'));
+    await current.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await current.waitForFunction(() => [...document.querySelectorAll('.section-inputs .setting-choice')].some(e => /HDMI 1.*Active/.test(e.textContent)));
+    check('Returning from viewer refreshes the Active port', await current.locator('[data-action="input.1"]').innerText().then(text => text.includes('Active')));
+    await current.evaluate(() => { __tv.currentInput = 3; Object.defineProperty(document, 'hidden', { configurable: true, value: false }); document.dispatchEvent(new Event('visibilitychange')); });
+    await current.waitForFunction(() => document.querySelector('[data-action="input.3"]').textContent.includes('Active'));
+    check('Visibility return refreshes an externally changed input', !(await current.locator('[data-action="input.1"]').innerText()).includes('Active'));
+    await current.evaluate(() => { __tv.sourceFailure = true; __tv.calls = []; });
+    await act('input.2'); await current.waitForFunction(() => ShoreQA.state().view === 'message');
+    check('Failed input selection displays an error and keeps viewer closed', (await current.locator('#stage').innerText()).includes('could not') && await current.evaluate(() => __tv.calls.length === 1));
+    await nav('back', 'back');
+    await current.evaluate(() => { __tv.holdInputs = true; });
+    await act('samsung.inputs'); await nav('back');
+    await current.evaluate(() => __tv.inputRequests.splice(0).forEach(f => f()));
+    check('Late discovery cannot reopen a closed chooser', (await state()).settingsGroup === 'samsung' && (await call('where')).focusCount === 1);
+    await closePage(); await page({ inputUnavailable: true }); await group('samsung'); await act('samsung.inputs');
+    check('Unavailable source API offers retry without invented ports', !(await current.locator('[data-action^="input."]').count()) && (await current.locator('#stage').innerText()).includes('Open CleanFrame on the TV'));
+    await nav('back'); check('Unavailable inputs remain escapable', (await state()).settingsGroup === 'samsung');
+    await closePage(); await page(); await current.evaluate(() => { __tv.videoSources = { connected: [], disconnected: [] }; });
+    await group('samsung'); await act('samsung.inputs');
+    await current.waitForSelector('[data-action="inputs.retry"]');
+    check('Empty inventory is truthful', (await current.locator('#stage').innerText()).includes('No HDMI inputs were reported'));
   });
   await run('Real catalogue and native launch boundary', async () => {
     await page(); await library();
