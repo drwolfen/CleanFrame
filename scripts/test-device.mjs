@@ -161,3 +161,236 @@ test('unknown and invalid ports cannot be substituted and a newer request cancel
   h.sourceRequests[0].ok(video); assert.equal(h.changes.length, 0);
   h.sourceRequests[1].ok(video); assert.equal(h.changes[0].source.number, 2);
 });
+
+function launchHarness({ platform = '6.5', controlsFail = false, launchesFail = false } = {}) {
+  let now = 0, next = 0;
+  const timers = new Map(), launches = [], controls = [];
+  const application = {
+    launch: (id, ok, fail) => launches.push({ id, ok, fail }),
+    launchAppControl: (control, id, ok, fail) => controls.push({ id, control, ok, fail })
+  };
+  const tizen = {
+    application,
+    systeminfo: { getCapability: key => key === 'http://tizen.org/feature/platform.version' ? platform : true },
+    ApplicationControlData: function (key, value) { this.key = key; this.value = value; },
+    ApplicationControl: function (operation, uri, mime, category, data) { Object.assign(this, { operation, uri, mime, category, data }); }
+  };
+  const window = { tizen };
+  vm.runInNewContext(source, {
+    window, tizen,
+    setTimeout: (callback, delay) => { const id = ++next; timers.set(id, { callback, at: now + delay }); return id; },
+    clearTimeout: id => timers.delete(id)
+  });
+  function advance(ms) {
+    now += ms;
+    for (const [id, timer] of timers) if (timer.at <= now) { timers.delete(id); timer.callback(); }
+  }
+  return { device: window.FrameDevice, launches, controls, advance };
+}
+
+test('Art Mode uses a plain launch on the 2022 Frame', () => {
+  const h = launchHarness(), results = [];
+  h.device.art(error => results.push(error));
+  assert.equal(h.controls.length, 0);
+  assert.equal(h.launches.length, 1);
+  assert.equal(h.launches[0].id, 'org.tizen.art-app');
+  h.launches[0].ok();
+  assert.equal(results[0], null);
+});
+
+test('Samsung Home uses the Smart Hub app-control route and falls back on refusal', () => {
+  const ok = launchHarness(), results = [];
+  ok.device.home(error => results.push(error));
+  assert.equal(ok.controls.length, 1);
+  assert.equal(ok.controls[0].id, 'com.samsung.tv.csfs');
+  assert.equal(ok.controls[0].control.data[0].key, 'entry_point');
+  assert.equal(ok.controls[0].control.data[0].value[0], 'smarthub_key');
+  ok.controls[0].ok();
+  assert.equal(results[0], null); assert.equal(ok.launches.length, 0);
+
+  const fallback = launchHarness(), fallbackResults = [];
+  fallback.device.home(error => fallbackResults.push(error));
+  fallback.controls[0].fail({ name: 'NotFoundError' });
+  assert.equal(fallback.launches[0].id, 'com.samsung.tv.csfs');
+  fallback.launches[0].ok();
+  assert.equal(fallbackResults[0], null);
+
+  const timeout = launchHarness(), timeoutResults = [];
+  timeout.device.home(error => timeoutResults.push(error));
+  timeout.advance(8000);
+  assert.equal(timeoutResults.length, 1);
+  assert.equal(timeoutResults[0].timeout, true);
+  assert.equal(timeout.launches.length, 0);
+  timeout.controls[0].fail({ name: 'AbortError' });
+  assert.equal(timeoutResults.length, 1);
+});
+
+test('TV settings chooses org.tizen.menu on Tizen 6.5 and falls back without double-opening', () => {
+  const before7 = launchHarness({ platform: '6.5' }), results = [];
+  before7.device.settings(error => results.push(error));
+  assert.equal(before7.launches[0].id, 'org.tizen.menu');
+  before7.launches[0].fail({ name: 'UnknownError' });
+  assert.equal(before7.launches[1].id, 'com.samsung.tv.coba.setting');
+  before7.launches[1].ok();
+  assert.equal(results[0], null);
+
+  const recent = launchHarness({ platform: '8' }), recentResults = [];
+  recent.device.settings(error => recentResults.push(error));
+  assert.equal(recent.launches[0].id, 'com.samsung.tv.coba.setting');
+  recent.launches[0].ok(); assert.equal(recentResults[0], null);
+
+  const timeout = launchHarness({ platform: '6.5' }), timeoutResults = [];
+  timeout.device.settings(error => timeoutResults.push(error));
+  timeout.advance(8000);
+  assert.equal(timeoutResults.length, 1); assert.equal(timeoutResults[0].timeout, true);
+  timeout.launches[0].fail({ name: 'AbortError' });
+  assert.equal(timeout.launches.length, 1);
+});
+
+test('regional names and duplicate or TV Plus system entries are filtered', () => {
+  const h = harness(); let apps;
+  h.device.apps((error, value) => { assert.equal(error, null); apps = value; });
+  h.requests[0].ok([
+    { id: 'Regional001.YouTube', name: '  YouTube  ', show: false },
+    { id: 'Regional002.Amazon', name: 'Prime Video', show: false },
+    { id: 'HEPsqFNie0.tvplusstandalone', name: 'Samsung TV Plus', show: true },
+    { id: 'SampleApp1.Consumer', name: '  Sample   App ', show: true }
+  ]);
+  assert.equal(apps.length, 3);
+  assert.equal(apps.find(a => a.name === 'YouTube').brand, 'youtube');
+  assert.equal(apps.find(a => a.name === 'Prime Video').brand, 'primevideo');
+  assert.equal(apps.find(a => a.name === 'Sample App').brand, '');
+});
+
+function tvSettings(window) {
+  vm.runInNewContext(source, { window, tizen: window.tizen, setTimeout, clearTimeout });
+  return window.FrameDevice;
+}
+
+test('TV settings adapters report absent APIs as unavailable and never read the DUID', () => {
+  const absent = tvSettings({ tizen: {}, webapis: {} }), results = [];
+  absent.audio((error, value) => results.push([error, value])); absent.network((error, value) => results.push([error, value])); absent.info((error, value) => results.push([error, value]));
+  assert.ok(results.every(([error, value]) => /unavailable on this TV/.test(error.message) && value === undefined));
+  let duid = 0;
+  const present = tvSettings({ webapis: { productinfo: { getModel: () => 'M1', getFirmware: () => { throw Error('x'); }, getDuid: () => { duid++; return 'secret'; } } } });
+  present.info((error, value) => { assert.equal(error, null); assert.equal(JSON.stringify(value.lines), JSON.stringify([{ label: 'Model', value: 'M1' }])); });
+  assert.equal(duid, 0);
+});
+
+test('audio adapter honours a false capability, clamps volume and tolerates optional-call failures', () => {
+  const calls = [], tvaudiocontrol = { getVolume: () => 250, setVolume: v => calls.push(v), isMute: () => { throw Error('no mute'); } };
+  const off = tvSettings({ tizen: { tvaudiocontrol, systeminfo: { getCapability: () => false } } });
+  off.audio(error => assert.match(error.message, /unavailable on this TV/));
+  const on = tvSettings({ tizen: { tvaudiocontrol, systeminfo: { getCapability: () => { throw Error('unsupported key'); } } } });
+  on.audio((error, value) => { assert.equal(error, null); assert.equal(JSON.stringify(value), JSON.stringify({ volume: 100, muted: false, output: '' })); });
+  on.setVolume(140, error => assert.equal(error, null));
+  assert.equal(JSON.stringify(calls), '[100]');
+  on.setMute(true, error => assert.match(error.message, /unavailable on this TV/));
+});
+
+function onDemand(window) {
+  let now = 0, next = 0;
+  const timers = new Map(), scripts = [];
+  window.document = { head: { appendChild: script => scripts.push(script) }, createElement: tag => { assert.equal(tag, 'script'); return {}; } };
+  vm.runInNewContext(source, {
+    window, tizen: window.tizen,
+    setTimeout: (callback, delay) => { const id = ++next; timers.set(id, { callback, at: now + delay }); return id; },
+    clearTimeout: id => timers.delete(id)
+  });
+  function advance(ms) {
+    now += ms;
+    for (const [id, timer] of timers) if (timer.at <= now) { timers.delete(id); timer.callback(); }
+  }
+  return { device: window.FrameDevice, scripts, advance };
+}
+
+test('webapis.js is requested once, only when Network or TV information asks, and both then read the API', () => {
+  const window = { tizen: { tvaudiocontrol: { getVolume: () => 20, setVolume: () => {} } } }, h = onDemand(window), results = [];
+  h.device.audio(error => assert.equal(error, null));
+  assert.equal(h.scripts.length, 0);
+  h.device.network((error, value) => results.push(['network', error, value]));
+  h.device.info((error, value) => results.push(['info', error, value]));
+  assert.equal(h.scripts.length, 1); assert.equal(h.scripts[0].src, '$WEBAPIS/webapis/webapis.js'); assert.equal(results.length, 0);
+  window.webapis = { network: { getActiveConnectionType: () => 3 }, productinfo: { getModel: () => 'M1' } };
+  h.scripts[0].onload();
+  assert.equal(results.length, 2);
+  assert.equal(results[0][1], null); assert.equal(results[0][2].lines[0].value, 'Ethernet');
+  assert.equal(results[1][1], null); assert.equal(results[1][2].lines[0].value, 'M1');
+  h.device.network(error => assert.equal(error, null));
+  h.scripts[0].onload(); h.advance(9000);
+  assert.equal(h.scripts.length, 1); assert.equal(results.length, 2);
+});
+
+test('a webapis object that lacks the part a page needs still gets webapis.js loaded', () => {
+  const window = { tizen: {}, webapis: { productinfo: { getModel: () => 'M1' } } }, h = onDemand(window), results = [];
+  h.device.network((error, value) => results.push(['network', error, value]));
+  h.device.info((error, value) => results.push(['info', error, value]));
+  assert.equal(h.scripts.length, 1); assert.equal(results.length, 0);
+  window.webapis.network = { getActiveConnectionType: () => 1, getWiFiSsid: () => 'Home' };
+  window.webapis.avinfo = { isHdrTvSupport: () => true };
+  h.scripts[0].onload();
+  assert.equal(results[0][1], null); assert.equal(JSON.stringify(results[0][2].lines.map(line => line.value)), JSON.stringify(['Wi-Fi', 'Home']));
+  assert.equal(results[1][1], null); assert.equal(JSON.stringify(results[1][2].lines.map(line => line.label)), JSON.stringify(['Model', 'HDR']));
+});
+
+test('a failed or silent webapis.js load reads as unavailable and is not requested again', () => {
+  for (const outcome of ['error', 'silence']) {
+    const h = onDemand({ tizen: {} }), results = [];
+    h.device.network(error => results.push(error)); h.device.info(error => results.push(error));
+    assert.equal(results.length, 0);
+    if (outcome === 'error') h.scripts[0].onerror(); else { h.advance(7999); assert.equal(results.length, 0); h.advance(1); }
+    assert.equal(results.length, 2);
+    assert.ok(results.every(error => /unavailable on this TV/.test(error.message)));
+    h.device.info(error => results.push(error));
+    assert.equal(results.length, 3); assert.equal(h.scripts.length, 1);
+  }
+});
+
+function sourceArrayHarness() {
+  const requests = [], fallback = [];
+  const window = { tizen: {
+    application: { launch: () => {} },
+    systeminfo: {
+      getPropertyValueArray: (name, ok, fail) => requests.push({ name, ok, fail }),
+      getPropertyValue: (name, ok, fail) => fallback.push({ name, ok, fail })
+    },
+    tvwindow: { getSource: () => ({ type: 'HDMI', number: 2 }), setSource: () => {} }
+  } };
+  vm.runInNewContext(source, { window, tizen: window.tizen, setTimeout, clearTimeout });
+  return { device: window.FrameDevice, requests, fallback };
+}
+
+test('multi-provider VIDEOSOURCE records are merged while native source objects are preserved', () => {
+  const h = sourceArrayHarness(), results = [];
+  const one = { connected: [{ type: 'HDMI', number: 2 }], disconnected: [] };
+  const two = { connected: [], disconnected: [{ type: 'HDMI', number: 1 }] };
+  h.device.sources((error, inputs) => results.push({ error, inputs }));
+  assert.equal(h.requests.length, 1);
+  h.requests[0].ok([one, two]);
+  assert.equal(results[0].error, null);
+  assert.deepEqual(Array.from(results[0].inputs, x => x.number), [1, 2]);
+  assert.strictEqual(results[0].inputs.find(x => x.number === 2).source, one.connected[0]);
+  assert.strictEqual(results[0].inputs.find(x => x.number === 1).source, two.disconnected[0]);
+  assert.equal(results[0].inputs.find(x => x.number === 2).active, true);
+  assert.equal(h.fallback.length, 0);
+});
+
+test('active HDMI input query is bounded and ignores non-HDMI sources', () => {
+  const h = launchHarness();
+  h.device.currentInput(); // no tvwindow: zero
+  assert.equal(h.device.currentInput(), 0);
+  const window = { tizen: { application: { launch: () => {} }, tvwindow: { getSource: () => ({ type: 'TV', number: 0 }) } } };
+  vm.runInNewContext(source, { window, tizen: window.tizen, setTimeout, clearTimeout });
+  assert.equal(window.FrameDevice.currentInput(), 0);
+  window.tizen.tvwindow.getSource = () => ({ type: 'HDMI', number: 4 });
+  assert.equal(window.FrameDevice.currentInput(), 4);
+  window.tizen.tvwindow.getSource = () => { throw Error('unavailable'); };
+  assert.equal(window.FrameDevice.currentInput(), 0);
+});
+
+test('the web preview never requests webapis.js', () => {
+  const h = onDemand({}), results = [];
+  h.device.network(error => results.push(error)); h.device.info(error => results.push(error));
+  assert.equal(h.scripts.length, 0);
+  assert.ok(results.every(error => /Open CleanFrame on the TV/.test(error.message)));
+});

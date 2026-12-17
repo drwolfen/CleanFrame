@@ -6,7 +6,7 @@ This repository is a fork of CleanFrame by Nathan Clark.
 - Original author: Nathan Clark (`nthnclrk`)
 - Original licence: MIT (see [LICENSE](LICENSE))
 
-Credit for the interface, the build and check tooling, the native Home helper and the documentation set belongs to the original author. This fork keeps that work intact and adds the changes listed below.
+Credit for the interface, the build and check tooling, the native Home helper and the documentation set belongs to the original author. This fork keeps that work intact and adds the changes listed below. See [CHANGELOG.md](CHANGELOG.md) for the categorized 0.7.1 history and [RELEASE_NOTES.md](RELEASE_NOTES.md) for the release summary.
 
 ## Target device
 
@@ -22,12 +22,19 @@ Credit for the interface, the build and check tooling, the native Home helper an
 - Focus highlights drawn as masked fills on the List plate, Dock plate and All apps tile, so the corners stay round on the TV's compositing where a plain `border-radius` renders square
 - Rounded All apps focus plate, with rows inset from the grid edges so no corner is clipped
 - All apps tile names laid out on an explicit width, plus the connected device (`TV`, `Google TV`) as a tag on the HDMI tiles
+- Native TV screen routing for Tizen 6.5: TV settings opens `org.tizen.menu` below Tizen 7 with `coba.setting` fallback, Samsung Home uses the Smart Hub app-control route with plain launch fallback, and Art Mode launches `org.tizen.art-app` directly
+- HDMI Back returns to the active HDMI input; multi-provider `VIDEOSOURCE` discovery preserves native records
+- Optional Art Mode idle timer in Settings (off by default; 5, 10 or 30 minutes)
+- Grid Home layout, up to 30 Home apps, Recently watched, App tile style, in-app Sound/Network/TV information pages, and measured Tizen 6.5 painting changes from the `sKlat-beep/CleanFrame` branch
+- Startup holds the Home scene hidden until the first look is ready (max four seconds), and the Frame 2022 focus/paint speed pass from `elwoolfio/CleanFrame`
+- Regional YouTube/Prime Video name matching and Samsung TV Plus filtering
+- Separate source-only 2022 Frame native Home profile under `scripts/native-home/frame-2022/` (not applied to the TV by this checkout)
 - A LAN log sink and diagnostic logging in the app
 - Fork notes, credits and target-device records
 
 ## Tooling
 
-Written with **DeepSeek-V4.1-Flash-1017-UNCENSORED** running in Hermes Agent, driving the browser check harness, the packaging script and `sdb` against the TV. The browser suite has 408 checks; the device behaviour above was confirmed on the TV named here.
+Written with **DeepSeek-V4.1-Flash-1017-UNCENSORED** running in Hermes Agent, driving the browser check harness, the packaging script and `sdb` against the TV. The browser suite has grown past 550 checks; earlier device behaviour in this fork was confirmed on the TV named here, while the 16 December 2026 source changes require fresh visible TV verification. Offline checks do not replace device testing.
 
 ## Upstream
 

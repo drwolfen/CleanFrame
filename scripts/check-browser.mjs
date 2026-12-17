@@ -42,7 +42,7 @@ async function run(name, fn) {
 async function closePage() { if (current) { current.__closing = true; await current.close(); current = null; } }
 
 // Production still calls its unmodified device.js adapter.
-function installHarness({ seed, legacy, mock, catalog, minuteMs, catalogFailure, noFontAPI, storageFailure, currentAppId, initiallyHidden, pauseHiddenFrames, rejectDecode, inputUnavailable }) {
+function installHarness({ seed, legacy, mock, catalog, minuteMs, catalogFailure, noFontAPI, storageFailure, currentAppId, initiallyHidden, pauseHiddenFrames, rejectDecode, inputUnavailable, noTvSettings, netMode, audioCapability, audioFails }) {
   if (!sessionStorage.getItem('__cleanframe_seeded')) {
     if (seed !== undefined) localStorage.setItem('cleanframe.home.v1', typeof seed === 'string' ? seed : JSON.stringify(seed));
     if (legacy !== undefined) localStorage.setItem('cleanframe.shore.v1', typeof legacy === 'string' ? legacy : JSON.stringify(legacy));
@@ -91,7 +91,8 @@ function installHarness({ seed, legacy, mock, catalog, minuteMs, catalogFailure,
     calls: [],
     catalogCalls: 0,
     exited: false,
-    currentInput: 2,
+    platformVersion: '6.5',
+    currentInput: 0,
     videoSources: { connected: [{ type: 'HDMI', number: 2 }], disconnected: [{ type: 'HDMI', number: 1 }, { type: 'HDMI', number: 3 }] }
   };
   window.tizen = {
@@ -117,6 +118,12 @@ function installHarness({ seed, legacy, mock, catalog, minuteMs, catalogFailure,
   };
   if (!inputUnavailable) {
     tizen.systeminfo = {
+      getCapability(name) {
+        const tv = window.__tv;
+        if (name === 'http://tizen.org/feature/platform.version') return tv.platformVersion;
+        if (name === 'http://tizen.org/feature/tv.audio') return tv.audioSupported !== false;
+        return true;
+      },
       getPropertyValue(name, ok, fail) {
         const tv = window.__tv;
         const finish = () => {
@@ -152,6 +159,41 @@ function installHarness({ seed, legacy, mock, catalog, minuteMs, catalogFailure,
       }
     };
   }
+  if (!noTvSettings) {
+    // Stand-ins for the TV audio, network and product-info APIs. Audio state lives in sessionStorage so a reload keeps it, like the TV.
+    const saved = JSON.parse(sessionStorage.getItem('__tvAudio') || '{"volume":40,"muted":false}');
+    __tv.audio = { volume: saved.volume, muted: saved.muted, listener: null, capability: audioCapability !== false };
+    __tv.duidCalls = 0;
+    const persist = () => sessionStorage.setItem('__tvAudio', JSON.stringify({ volume: __tv.audio.volume, muted: __tv.audio.muted }));
+    tizen.systeminfo = tizen.systeminfo || {};
+    tizen.systeminfo.getCapability = key => { if (key === 'http://tizen.org/feature/platform.version') return __tv.platformVersion; if (key !== 'http://tizen.org/feature/tv.audio') throw Error('unexpected capability ' + key); return __tv.audio.capability; };
+    tizen.tvaudiocontrol = {
+      getVolume() { if (audioFails) throw { name: 'UnknownError', message: 'Audio service down' }; return __tv.audio.volume; },
+      setVolume(v) { if (v < 0 || v > 100) throw { name: 'InvalidValuesError' }; __tv.audio.volume = v; persist(); },
+      isMute() { return __tv.audio.muted; },
+      setMute(m) { __tv.audio.muted = m; persist(); },
+      getOutputMode() { return 'DOLBY'; },
+      setVolumeChangeListener(cb) { __tv.audio.listener = cb; },
+      unsetVolumeChangeListener() { __tv.audio.listener = null; }
+    };
+    const mode = netMode || 'wifi', bad = { name: 'InvalidStateError', message: 'No connection' };
+    const online = mode !== 'offline';
+    window.webapis = {
+      network: {
+        getActiveConnectionType() { return mode === 'wifi' ? 1 : mode === 'ethernet' ? 3 : 0; },
+        getIp() { if (!online) throw bad; return '192.168.1.20'; }, getMac() { if (!online) throw bad; return 'AA:BB:CC:00:11:22'; },
+        getDns() { if (!online) throw bad; return '192.168.1.1'; }, getGateway() { if (!online) throw bad; return '192.168.1.1'; },
+        getTVName() { if (!online) throw bad; return 'Living room Frame'; },
+        getWiFiSsid() { if (mode !== 'wifi') throw bad; return 'HomeNet'; }, getWiFiSignalStrengthLevel() { if (mode !== 'wifi') throw bad; return 4; }
+      },
+      productinfo: {
+        getModel() { return 'QA50LS03T'; }, getRealModel() { return 'QE50LS03TAUXXU'; }, getFirmware() { return 'T-TKP7AKUC-1234'; },
+        isUdPanelSupported() { return true; }, is8KPanelSupported() { return false; }, isOledPanelSupported() { return false; },
+        getDuid() { __tv.duidCalls++; return 'PRIVATE-DUID-0001'; }
+      },
+      avinfo: { isHdrTvSupport() { return true; } }
+    };
+  }
 }
 async function page(options = {}, setup) {
   current = await preview.browser.newPage({ viewport: { width: 1920, height: 1080 } });
@@ -160,6 +202,7 @@ async function page(options = {}, setup) {
   const expected = [];
   current.__expectedFailures = expected;
   current.on('pageerror', error => report.pageErrors.push({ section, error: error.message }));
+  expected.push('webapis.js');
   current.on('response', response => { if (response.status() >= 400 && !expected.some(s => response.url().includes(s))) report.pageErrors.push({ section, status: response.status(), url: response.url() }); });
   current.on('requestfailed', request => {
     if (owner.__closing) return;
@@ -288,7 +331,7 @@ try {
     await closePage();
     await page({ seed: { dock: [], wallpaper: 'missing', mode: 'constructor', theme: 'constructor' } });
     const s = await state();
-    check('Invalid values recover usable bounded Home', s.dock.length >= 1 && s.dock.length <= 9 && walls.some(w => w.id === s.wallpaper) && ['fixed', 'open', '5', '15', '60'].includes(s.mode), s);
+    check('Invalid values recover usable bounded Home', s.dock.length >= 1 && s.dock.length <= 30 && walls.some(w => w.id === s.wallpaper) && ['fixed', 'open', '5', '15', '60'].includes(s.mode), s);
     await closePage();
     await page({ seed: baseline({ dock: [EXTRA, 'netflix'], lastApp: EXTRA }), catalogFailure: true });
     await library();
@@ -440,7 +483,7 @@ try {
         const scale = document.getElementById('stage').getBoundingClientRect().width / 1920;
         return elements.map(e => (e.querySelector('.ico').getBoundingClientRect().left - e.querySelector('.settings-group-copy').getBoundingClientRect().right) / scale);
       });
-      check('Settings group arrows stay separate from their copy at ' + width, groups.length === 6 && groups.every(gap => gap >= 31.5), groups);
+      check('Settings group arrows stay separate from their copy at ' + width, groups.length === 7 && groups.every(gap => gap >= 31.5), groups);
       await wallpaper();
       const caption = await current.locator('.wallpaper-preview-name').evaluate(e => {
         const scale = document.getElementById('stage').getBoundingClientRect().width / 1920;
@@ -450,7 +493,7 @@ try {
     }
   });
   await run('HDMI input chooser and recovery', async () => {
-    await page();
+    await page(); await current.evaluate(() => { __tv.currentInput = 2; });
     for (const width of [1920, 1280]) for (const layout of ['dock', 'list']) {
       await current.setViewportSize({ width, height: width * 9 / 16 }); await look({ layout });
       await group('samsung'); await act('samsung.inputs');
@@ -491,6 +534,174 @@ try {
     await current.waitForSelector('[data-action="inputs.retry"]');
     check('Empty inventory is truthful', (await current.locator('#stage').innerText()).includes('No HDMI inputs were reported'));
   });
+  await run('Home Back returns to the current HDMI input', async () => {
+    await page(); await current.evaluate(() => { __tv.currentInput = 2; });
+    await scene('home'); await nav('back');
+    await current.waitForFunction(() => __tv.calls.some(c => c.id === 'org.tizen.tv-viewer'));
+    check('Back switches back to the current HDMI input using the verified source route', await current.evaluate(() => {
+      const calls = __tv.calls;
+      return calls.some(c => c.method === 'show' && c.zPosition === 'FRONT') && calls.some(c => c.method === 'setSource' && c.number === 2) &&
+        calls.some(c => c.method === 'hide') && calls.at(-1).id === 'org.tizen.tv-viewer' && calls.at(-1).control.data.some(d => d.key === 'http://tizen.org/appcontrol/data/source' && d.value[0] === 'hdmi2');
+    }));
+    await closePage(); await page();
+    await scene('home'); await nav('back');
+    check('Back on a non-HDMI source still offers Samsung Home', (await state()).view === 'message' && (await current.locator('#stage').innerText()).includes('Samsung Home'));
+  });
+  await run('Art Mode idle timer', async () => {
+    await page({ seed: baseline({ artIdle: 'off' }) });
+    await scene('settings'); await act('settings.group.artmode');
+    check('Art Mode timer settings show off, 5, 10 and 30 minutes', same((await call('actions')).sort(), ['settings.back', 'choice.artIdle.off', 'choice.artIdle.5', 'choice.artIdle.10', 'choice.artIdle.30'].sort()), await call('actions'));
+    await act('choice.artIdle.5'); await ready();
+    check('Art Mode timer selection is saved', (await state()).artIdle === '5' && (await stored()).artIdle === '5');
+    await scene('home');
+    await current.evaluate(() => { ShoreQA.minuteMs = 20; window.dispatchEvent(new Event('focus')); });
+    await current.waitForFunction(() => __tv.calls.some(c => c.method === 'launch' && c.id === 'org.tizen.art-app'), null, { timeout: 4000 });
+    check('Idle Home opens Art Mode through the native Art app', true);
+  });
+  await run('TV settings: sound, network and system information', async () => {
+    const lines = () => current.locator('.section-sound .setting-choice, .section-network .setting-choice, .section-system .setting-choice').allTextContents();
+    const text = () => current.locator('#stage').innerText();
+    await page(); await group('samsung');
+    const entries = await current.locator('.section-samsung .setting-choice').allTextContents();
+    check('Samsung group offers Sound, Network and TV information', ['Sound', 'Network', 'TV information'].every(n => entries.some(e => e.includes(n))), entries);
+    await act('samsung.sound'); await current.waitForSelector('[data-action="sound.volume"]');
+    check('Sound shows volume, mute and output format', await current.evaluate(() => /Volume.*40/.test(document.querySelector('[data-action="sound.volume"]').textContent) && /Sound is on/.test(document.querySelector('[data-action="sound.mute"]').textContent) && /DOLBY/.test(document.querySelector('.section-sound').textContent)));
+    check('Sound opens with the volume focused and one focus', (await state()).focusAction === 'sound.volume' && (await call('where')).focusCount === 1, [(await state()).focusAction, await call('where')]);
+    await nav('right', 'right', 'left');
+    check('Left and right change volume in steps of five', await current.evaluate(() => __tv.audio.volume) === 45, await current.evaluate(() => __tv.audio.volume));
+    check('Volume number and meter follow', await current.evaluate(() => /45/.test(document.querySelector('.setting-level').textContent) && document.querySelector('.setting-meter>span').style.width === '45%'));
+    await current.evaluate(() => { __tv.audio.volume = 98; __tv.audio.listener(98); }); await current.waitForFunction(() => /98/.test(document.querySelector('.setting-level').textContent)); await nav('right', 'right');
+    check('Volume stops at 100 and never leaves 0 to 100', await current.evaluate(() => __tv.audio.volume) === 100);
+    await nav('down', 'ok');
+    check('OK toggles mute', await current.evaluate(() => __tv.audio.muted) === true && (await text()).includes('Sound is muted'));
+    await current.evaluate(() => { __tv.audio.volume = 70; __tv.audio.muted = false; __tv.audio.listener(70); });
+    await current.waitForFunction(() => /70/.test(document.querySelector('.setting-level').textContent) && /Sound is on/.test(document.querySelector('[data-action="sound.mute"]').textContent));
+    check('Volume changes made elsewhere update the open panel', true);
+    await current.evaluate(() => { __tv.audio.volume = 55; __tv.audio.muted = true; sessionStorage.setItem('__tvAudio', JSON.stringify({ volume: 55, muted: true })); });
+    await current.reload(); await ready(); await group('samsung'); await act('samsung.sound'); await current.waitForSelector('[data-action="sound.volume"]');
+    check('Sound reads the TV again after a reload', await current.evaluate(() => /55/.test(document.querySelector('.setting-level').textContent) && /Sound is muted/.test(document.querySelector('[data-action="sound.mute"]').textContent)));
+    await nav('back');
+    check('Leaving Sound removes the volume listener and returns to Samsung', await current.evaluate(() => __tv.audio.listener === null) && (await state()).settingsGroup === 'samsung' && (await state()).focusAction === 'samsung.sound');
+    await act('samsung.network'); await current.waitForSelector('.section-network .is-info');
+    let net = (await lines()).join('|');
+    check('Wi-Fi network shows connection, IP, MAC, DNS, gateway, SSID, signal and name', ['Wi-Fi', '192.168.1.20', 'AA:BB:CC:00:11:22', '192.168.1.1', 'HomeNet', '4 of 5', 'Living room Frame'].every(v => net.includes(v)), net);
+    check('Read-only network lines are skipped by remote focus', (await state()).focusAction === 'settings.back');
+    await nav('back'); await closePage(); await page({ netMode: 'ethernet' }); await group('samsung'); await act('samsung.network'); await current.waitForSelector('.section-network .is-info');
+    net = (await lines()).join('|');
+    check('Ethernet omits the Wi-Fi lines whose getters throw', net.includes('Ethernet') && net.includes('192.168.1.20') && !net.includes('HomeNet') && !net.includes('Signal'), net);
+    await closePage(); await page({ netMode: 'offline' }); await group('samsung'); await act('samsung.network'); await current.waitForSelector('.section-network .is-info');
+    net = (await lines()).join('|');
+    check('No connection shows only the connection state', net.includes('Not connected') && !net.includes('192.168') && !net.includes('Living room'), net);
+    await nav('back'); await act('samsung.system'); await current.waitForSelector('.section-system .is-info');
+    const sys = (await lines()).join('|');
+    check('TV information shows model, firmware, panel and HDR', ['QA50LS03T', 'QE50LS03TAUXXU', 'T-TKP7AKUC-1234', '4K UHD', 'Supported'].every(v => sys.includes(v)), sys);
+    check('TV information never reads or shows the DUID', !(await text()).includes('PRIVATE-DUID') && await current.evaluate(() => __tv.duidCalls) === 0);
+    await current.screenshot({ path: out + 'tv-information.png' });
+    await closePage(); await page({ noTvSettings: true }); await group('samsung');
+    for (const [action, what] of [['samsung.sound', 'Sound control'], ['samsung.network', 'Network information'], ['samsung.system', 'TV information']]) {
+      await act(action); await current.waitForSelector('[data-action="panel.retry"]:not(.is-disabled)');
+      check(what + ' reports unavailable when the API is absent', (await text()).includes(what + ' is unavailable on this TV.') && !(await current.locator('[data-action="sound.volume"]').count()), await text());
+      await nav('back');
+      check(what + ' unavailable state stays escapable', (await state()).settingsGroup === 'samsung');
+    }
+    await closePage(); await page({ audioCapability: false }); await group('samsung'); await act('samsung.sound'); await current.waitForSelector('[data-action="panel.retry"]:not(.is-disabled)');
+    check('A false tv.audio capability hides the sound controls', (await text()).includes('Sound control is unavailable on this TV.') && await current.evaluate(() => !document.querySelector('[data-action="sound.volume"]')));
+    await closePage(); await page({ audioFails: true }); await group('samsung'); await act('samsung.sound'); await current.waitForSelector('[data-action="panel.retry"]:not(.is-disabled)');
+    check('A throwing audio API shows an error, not a crash', (await text()).includes('could not read the volume'));
+    await closePage(); await page({ mock: false }); await group('samsung'); await act('samsung.network'); await current.waitForSelector('[data-action="panel.retry"]:not(.is-disabled)');
+    check('Browser preview says the TV is needed', (await text()).includes('Open CleanFrame on the TV'));
+  });
+  await run('An open sheet covers Home completely', async () => {
+    // Home stays painted under a sheet so that leaving the sheet needs no repaint. Nothing of Home may show through or above the sheet.
+    const shot = async () => { await current.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); await current.waitForTimeout(350); return current.screenshot(); };
+    await page();
+    for (const layout of ['grid', 'dock', 'list']) {
+      await scene('home'); await look({ layout });
+      for (const sheet of ['settings', 'apps', 'editor']) {
+        await scene(sheet);
+        const painted = await shot();
+        await current.addStyleTag({ content: '#home{visibility:hidden!important}' });
+        const without = await shot();
+        await current.evaluate(() => document.head.removeChild(document.head.lastElementChild));
+        check(layout + ': Home adds no pixels to the ' + sheet + ' sheet', painted.equals(without), { layout, sheet, bytes: [painted.length, without.length] });
+        check(layout + ': Home has no rendered focus under the ' + sheet + ' sheet', (await call('where')).focusCount === 1, await call('where'));
+      }
+    }
+  });
+  await run('The first wallpaper is put in place as soon as its files load', async () => {
+    // At start nothing is on screen to protect, so the first wallpaper skips the separate decode that a change of wallpaper keeps.
+    await page({}, async p => { await p.addInitScript(() => {
+      const decode = HTMLImageElement.prototype.decode; window.__decodes = 0;
+      HTMLImageElement.prototype.decode = function () { window.__decodes++; return decode.call(this); };
+    }); });
+    const photo = () => current.evaluate(() => { const im = document.getElementById('photo'); return { decodes: window.__decodes, mode: im.decoding, shown: im.naturalWidth > 0 }; });
+    const first = await photo();
+    check('The first wallpaper waits for no separate decode and is decoded with its frame', first.decodes === 0 && first.mode === 'sync' && first.shown, first);
+    await look({ wall: walls[1].id });
+    const next = await photo();
+    check('A change of wallpaper still decodes before it swaps', next.decodes >= 7 && next.mode !== 'sync' && next.shown, next);
+  });
+  await run('The interface font is asked for from the page head', async () => {
+    // Asked for late, the font arrives after the first frame and all text is laid out and painted twice.
+    await page();
+    const font = await current.evaluate(() => {
+      const asked = performance.getEntriesByType('resource').filter(e => /manrope[^/]*\.woff2/.test(e.name));
+      return { requests: asked.length, at: asked.length ? asked[0].startTime : null, scriptsBegin: window.__cfS };
+    });
+    check('The font is requested once, before the scripts begin', font.requests === 1 && font.at < font.scriptsBegin, font);
+  });
+  await run('TV pages draw before they read the TV', async () => {
+    const text = () => current.locator('#stage').innerText();
+    const count = () => current.evaluate(() => {
+      const net = webapis.network, audio = tizen.tvaudiocontrol, readNet = net.getActiveConnectionType, readVolume = audio.getVolume;
+      window.__reads = { network: 0, sound: 0 };
+      net.getActiveConnectionType = function () { __reads.network++; return readNet.call(net); };
+      audio.getVolume = function () { __reads.sound++; return readVolume.call(audio); };
+    });
+    // Everything inside one evaluate runs in the task that handles the key, so it shows the page as the first frame will draw it.
+    const openNow = (action, then) => current.evaluate(([a, keys]) => {
+      const opened = ShoreQA.activate(a), first = { group: opened && opened.settingsGroup, text: document.getElementById('stage').innerText, reads: Object.assign({}, window.__reads), focus: opened && opened.focusAction };
+      if (keys) ShoreQA.nav(keys);
+      return first;
+    }, [action, then || null]);
+    await page(); await group('samsung'); await count();
+    let first = await openNow('samsung.network');
+    check('Network opens at once, before the TV is asked', first.group === 'network' && first.text.includes('Reading from the TV') && first.reads.network === 0, first);
+    await current.waitForSelector('.section-network .is-info');
+    check('Network then reads the TV once and shows its lines', await current.evaluate(() => __reads.network) === 1 && (await text()).includes('192.168.1.20') && !(await text()).includes('Reading from the TV'));
+    await nav('back'); first = await openNow('samsung.network');
+    check('A second visit shows the last values at once and reads again', first.text.includes('192.168.1.20') && !first.text.includes('Reading from the TV') && first.reads.network === 1, first);
+    await current.waitForFunction(() => __reads.network === 2);
+    await nav('back'); first = await openNow('samsung.network', ['back']);
+    await current.evaluate(() => new Promise(r => setTimeout(r, 400)));
+    check('Leaving before the read starts cancels it', await current.evaluate(() => __reads.network) === 2 && (await state()).settingsGroup === 'samsung' && (await state()).focusAction === 'samsung.network', await current.evaluate(() => __reads));
+    first = await openNow('samsung.sound');
+    check('Sound opens at once on its first visit', first.group === 'sound' && first.text.includes('Reading from the TV') && first.reads.sound === 0, first);
+    await current.waitForSelector('[data-action="sound.volume"]');
+    check('Focus moves to the volume when the values arrive', (await state()).focusAction === 'sound.volume' && (await call('where')).focusCount === 1, (await state()).focusAction);
+    await nav('down');
+    check('Focus then moves normally', (await state()).focusAction === 'sound.mute');
+    await nav('back'); await current.evaluate(() => { __tv.audio.volume = 60; });
+    first = await openNow('samsung.sound');
+    check('A later visit shows the remembered volume and the remembered focus at once', /Volume\s*40/.test(first.text) && first.focus === 'sound.mute', first);
+    await current.waitForFunction(() => /60/.test(document.querySelector('.setting-level').textContent));
+    check('The remembered volume is replaced by the TV\'s real volume', (await state()).focusAction === 'sound.mute');
+    await nav('up', 'back'); await current.evaluate(() => { __tv.audio.volume = 20; });
+    first = await openNow('samsung.sound', ['right']);
+    check('A key pressed before the delayed read acts on the TV\'s real volume', /Volume\s*60/.test(first.text) && await current.evaluate(() => __tv.audio.volume) === 25 && await current.evaluate(() => /25/.test(document.querySelector('.setting-level').textContent)), [first.text.match(/Volume\s*\d+/), await current.evaluate(() => __tv.audio.volume)]);
+    await closePage(); await page({ audioFails: true }); await group('samsung');
+    first = await openNow('samsung.sound');
+    check('A failing read still opens the page first', first.group === 'sound' && first.text.includes('Reading from the TV') && first.focus === 'settings.back', first);
+    await current.waitForSelector('[data-action="panel.retry"]:not(.is-disabled)');
+    check('A failed read puts focus on Try again, as an immediate read did', (await state()).focusAction === 'panel.retry' && (await text()).includes('could not read the volume'), (await state()).focusAction);
+    await nav('ok'); await current.waitForSelector('[data-action="panel.retry"]:not(.is-disabled)');
+    check('Trying again keeps focus on Try again', (await state()).focusAction === 'panel.retry');
+    await closePage(); await page({ initiallyHidden: true, pauseHiddenFrames: true, waitReady: false, settleNetwork: false });
+    await current.waitForFunction(() => window.ShoreQA && typeof ShoreQA.scene === 'function');
+    await call('scene', 'settings'); await act('settings.group.samsung'); await act('samsung.system');
+    await current.waitForSelector('.section-system .is-info');
+    check('A hidden page, which gets no frames, still reads the TV', (await text()).includes('QA50LS03T'));
+  });
   await run('Real catalogue and native launch boundary', async () => {
     await page(); await library();
     const names = await current.locator('[data-action^="apps.open."] .label').allTextContents();
@@ -517,13 +728,13 @@ try {
     await current.evaluate(() => window.dispatchEvent(new Event('focus')));
     await act('util.art'); await current.waitForFunction(() => __tv.calls.length === 3);
     const art = await current.evaluate(() => __tv.calls.at(-1));
-    check('Art Mode uses app-control with fullscreen request', art.method === 'launchAppControl' && art.id === 'org.tizen.art-app' && art.control.data.some(d => d.key === 'mode' && d.value[0] === 'fullscreen'), art);
+    check('Art Mode opens the native Art app directly', art.method === 'launch' && art.id === 'org.tizen.art-app', art);
     await current.evaluate(() => window.dispatchEvent(new Event('focus'))); await group('samsung'); await act('samsung.home');
     await current.waitForFunction(() => __tv.calls.length === 4);
-    check('Samsung escape keeps CSFS target', (await current.evaluate(() => __tv.calls.at(-1))).id === 'com.samsung.tv.csfs');
+    check('Samsung Home uses the Smart Hub app-control route', (await current.evaluate(() => __tv.calls.at(-1))).method === 'launchAppControl' && (await current.evaluate(() => __tv.calls.at(-1).id)) === 'com.samsung.tv.csfs');
     await current.evaluate(() => window.dispatchEvent(new Event('focus'))); await group('samsung'); await act('samsung.settings');
     await current.waitForFunction(() => __tv.calls.length === 5);
-    check('TV settings keeps installed target', (await current.evaluate(() => __tv.calls.at(-1))).id === 'com.samsung.tv.coba.setting');
+    check('TV settings uses org.tizen.menu on Tizen 6.5', (await current.evaluate(() => __tv.calls.at(-1))).method === 'launch' && (await current.evaluate(() => __tv.calls.at(-1).id)) === 'org.tizen.menu');
     await current.evaluate(() => window.dispatchEvent(new Event('focus')));
     await library();
     await act('apps.open.hdmi4');
@@ -579,6 +790,115 @@ try {
     }, EXTRA);
     check('Failed native icon leaves readable initials and app name', fallback.imageDisplay === 'none' && fallback.initialsVisibility === 'visible' && fallback.text.includes('Family'), fallback);
   });
+  await run('Thirty-app Home', async () => {
+    const extras = Array.from({ length: 21 }, (_, i) => ({ id: 'ZzQq' + String(i).padStart(2, '0') + 'abcd.App' + i, name: 'Test app ' + i, show: true, iconPath: '' }));
+    const ids = PRIMARY.concat(extras.map(a => a.id)), last = ids[29];
+    const options = () => ({ seed: baseline({ dock: ids.slice(), lastApp: ids[0] }), catalog: CATALOG.concat(extras) });
+    const focusVisible = (selector, clip) => current.evaluate(([sel, clipSel]) => {
+      const el = document.querySelector(sel + '.is-focus'), box = document.querySelector(clipSel).getBoundingClientRect(), r = el && el.getBoundingClientRect();
+      return !!el && getComputedStyle(el).visibility !== 'hidden' && !el.classList.contains('is-outside-icon') && r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+    }, [selector, clip]);
+    for (const layout of ['dock', 'list']) {
+      await page(options()); await look({ layout });
+      const forward = layout === 'dock' ? 'right' : 'down';
+      check(layout + ' keeps all thirty saved apps', (await state()).dock.length === 30 && same((await stored()).dock, ids));
+      await nav(...Array(29).fill(forward));
+      check(layout + ' reaches the thirtieth app', (await state()).selected === last && (await state()).focusAction === 'home.app.' + last, (await state()).focusAction);
+      await nav(forward); check(layout + ' does not wrap past the last app', (await state()).selected === last);
+      await current.waitForTimeout(400);
+      check(layout + ' last focused app is visible', await focusVisible('[data-action="home.app.' + last + '"]', layout === 'dock' ? '.shelf' : '.ph-list'));
+      check(layout + ' has one focus at the end', (await call('where')).focusCount === 1);
+      await closePage();
+    }
+    await page(options()); await editor();
+    await act('editor.move.' + ids[0]); await nav('back');
+    await nav(...Array(29).fill('down'));
+    check('Editor focus reaches the last Home row', (await state()).focusAction === 'editor.move.' + last, (await state()).focusAction);
+    await current.waitForTimeout(400);
+    const inView = await current.evaluate(id => {
+      const el = document.querySelector('[data-action="editor.move.' + id + '"]'), box = document.querySelector('.ed-home-view').getBoundingClientRect(), r = el.getBoundingClientRect();
+      return r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+    }, last);
+    check('Editor scrolls the last Home row into view', inView);
+    await nav(...Array(29).fill('up'));
+    check('Editor scrolls back to the first Home row', (await state()).focusAction === 'editor.move.' + ids[0]);
+    await nav('down'); await nav('right', 'right');
+    const full = await current.evaluate(() => ShoreQA.state().dock.length);
+    check('Home holds thirty before the limit test', full === 30);
+    await act('editor.add.' + EXTRA);
+    const text = await current.evaluate(() => document.querySelector('.s-sub').textContent);
+    check('Adding past thirty is refused with the limit stated', (await state()).dock.length === 30 && !(await state()).dock.includes(EXTRA) && text.includes('Home holds up to 30 apps'), text);
+    await current.reload(); await ready();
+    check('Thirty-app Home survives reload', (await state()).dock.length === 30 && same((await stored()).dock, ids));
+  });
+  await run('Grid layout', async () => {
+    const extras = Array.from({ length: 21 }, (_, i) => ({ id: 'ZzQq' + String(i).padStart(2, '0') + 'abcd.App' + i, name: 'Test app ' + i, show: true, iconPath: '' }));
+    const ids = PRIMARY.concat(extras.map(a => a.id)), watched = ['netflix', 'youtube', 'primevideo', 'applemusic', 'sbs'];
+    const options = (patch = {}) => ({ seed: baseline({ version: 3, dock: ids.slice(), lastApp: ids[0], watched, look: { layout: 'grid', tiles: 'glass', bg: 'photo', apps: 'both', ...patch } }), catalog: CATALOG.concat(extras) });
+    const visible = action => current.evaluate(a => {
+      const el = document.querySelector('[data-action="' + a + '"]'), box = document.querySelector('#gh').getBoundingClientRect(), r = el && el.getBoundingClientRect();
+      return !!el && r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.left >= box.left - 1 && r.right <= box.right + 1;
+    }, action);
+    const where = () => current.evaluate(() => ({ focus: ShoreQA.state().focusAction, zone: ShoreQA.where().zone }));
+    await page(options());
+    check('Grid renders as the chosen layout', (await state()).look.layout === 'grid' && (await current.locator('#stage.l-grid').count()) === 1);
+    check('Recently watched shows at most four cards, newest first', same(await current.locator('.gh-card').evaluateAll(e => e.map(x => x.getAttribute('data-action'))), ['netflix', 'youtube', 'primevideo', 'applemusic'].map(id => 'home.recent.' + id)));
+    const cardBox = await current.locator('.gh-card').first().boundingBox(), tileBox = await current.locator('.gh-t').first().boundingBox();
+    check('Recently watched cards are larger than the app tiles', cardBox.width > 1.6 * tileBox.width && cardBox.height > tileBox.height, [cardBox, tileBox]);
+    await nav('up');
+    check('Up from the first app row reaches Recently watched', (await where()).zone === 'recent' && (await where()).focus === 'home.recent.netflix', await where());
+    await nav('right', 'right'); check('Right moves along the cards', (await where()).focus === 'home.recent.primevideo');
+    await nav('right', 'right', 'right'); check('Cards stop at the last one', (await where()).focus === 'home.recent.applemusic');
+    await nav('left', 'left', 'left', 'left'); check('Cards do not wrap at the start', (await where()).focus === 'home.recent.netflix');
+    await nav('up'); check('Up from the cards reaches the controls', (await where()).zone === 'util');
+    await nav('down'); check('Down from the controls returns to the card', (await where()).focus === 'home.recent.netflix');
+    await nav('ok');
+    check('OK on a card launches that app', (await current.evaluate(() => __tv.calls.at(-1))).id === 'org.tizen.netflix-app', await current.evaluate(() => __tv.calls));
+    check('Launching records the app first in Recently watched', (await stored()).watched[0] === 'netflix' && (await stored()).watched.length <= 6);
+    await nav('right', 'down');
+    check('Down from a card enters the apps grid', (await where()).zone === 'apps');
+    await current.waitForTimeout(300);
+    await nav(...Array(7).fill('left'));
+    const first = (await state()).selected; await nav('left');
+    check('Left stops at the first column', (await state()).selected === first && ids.indexOf(first) % 7 === 0, first);
+    await nav(...Array(6).fill('right'));
+    const rowEnd = (await state()).selected; await nav('right');
+    check('Right stops at the end of a row', (await state()).selected === rowEnd && ids.indexOf(rowEnd) % 7 === 6, rowEnd);
+    await nav(...Array(10).fill('down'));
+    const last = (await state()).selected; check('Down reaches the last row without wrapping', Math.floor(ids.indexOf(last) / 7) === 4, last);
+    await nav('down'); check('Down stops at the last row', (await state()).selected === last);
+    await current.waitForTimeout(400);
+    check('Grid scrolls the focused last row into view', await visible('home.app.' + last), last);
+    check('Grid keeps exactly one focus while scrolled', (await call('where')).focusCount === 1);
+    await nav(...Array(5).fill('up')); await current.waitForTimeout(400);
+    check('Going back up restores the top of the grid', (await where()).zone === 'recent' && await visible('home.recent.netflix'));
+    await closePage();
+    await page({ seed: baseline({ version: 3, dock: PRIMARY.slice(), lastApp: 'netflix', watched: [], look: { layout: 'grid', bg: 'photo', apps: 'both' } }) });
+    check('Empty Recently watched hides its row', (await current.locator('.gh-card').count()) === 0 && (await current.locator('.gh-label').count()) === 1);
+    await nav('up'); check('Up from the apps goes straight to the controls when nothing is recent', (await where()).zone === 'util');
+    await closePage();
+    await page(options());
+    const glass = await current.evaluate(() => getComputedStyle(document.querySelector('.gh-t .gh-face')).backgroundImage);
+    await group('layout'); await act('choice.tiles.color');
+    await current.waitForFunction(() => ShoreQA.state().committed.tiles === 'color');
+    check('App colour is saved immediately', (await stored()).look.tiles === 'color');
+    await scene('home'); await current.waitForTimeout(300);
+    const colour = await current.evaluate(() => [...document.querySelectorAll('.gh-t .gh-face')].slice(0, 3).map(e => e.getAttribute('style')));
+    check('App colour tiles use a brand gradient and ink colour', colour.every(c => /linear-gradient/.test(c) && /color:/.test(c)) && (await current.evaluate(() => document.getElementById('stage').classList.contains('t-color'))), colour);
+    check('App colour differs from the glass style', colour[0] !== glass);
+    const fallback = await current.evaluate(() => [...document.querySelectorAll('.gh-t')].filter(e => /ZzQq/.test(e.getAttribute('data-action'))).slice(0, 2).map(e => e.querySelector('.gh-face').getAttribute('style')));
+    check('Unknown apps get a neutral id-derived colour', fallback.length === 2 && fallback.every(f => /hsl\(\d+,14%/.test(f)) && fallback[0] !== fallback[1], fallback);
+    check('Tile style adds no live blur', (await noLiveFilters()).length === 0);
+    await current.reload(); await ready();
+    check('Layout and tile style survive reload', (await state()).look.layout === 'grid' && (await state()).look.tiles === 'color' && (await stored()).look.layout === 'grid' && (await stored()).watched[0] === 'netflix', await stored());
+    await closePage();
+    await page({ seed: { version: 2, look: { bg: 'photo', layout: 'dock', apps: 'both', controls: 'both', focus: 'glass', material: 'soft', font: 'manrope', wall: walls[0].id }, home: PRIMARY.slice(), dock: PRIMARY.slice(), recent: [], lastApp: 'netflix', wallpaper: walls[0].id, mode: 'fixed', theme: 'shore' } });
+    check('Existing version 2 saved Home moves to Grid once, keeping its apps', (await state()).look.layout === 'grid' && (await state()).look.tiles === 'glass' && same((await state()).dock, PRIMARY) && (await stored()).version === 3, await stored());
+    await look({ layout: 'dock' }); await current.reload(); await ready();
+    check('A later Dock choice is not overridden', (await state()).look.layout === 'dock');
+    await look({ layout: 'list', tiles: 'color' }); await current.reload(); await ready();
+    check('Dock and List accept the tile style value without breaking', (await state()).look.layout === 'list' && (await state()).look.tiles === 'color');
+  });
   await run('Catalogue response after closing and reopening', async () => {
     await page();
     await current.evaluate(() => { __tv.holdCatalog = true; });
@@ -602,9 +922,8 @@ try {
     await act('editor.move.netflix'); await nav('down', 'ok');
     const moved = start.slice(); [moved[1], moved[2]] = [moved[2], moved[1]];
     check('Placed move persists immediately', same((await stored()).dock, moved));
-    await act('editor.add.' + EXTRA); check('Nine-app cap prevents addition', (await state()).dock.length === 9 && !(await state()).dock.includes(EXTRA));
-    await remove('stremio'); await act('editor.add.' + EXTRA);
-    check('Native app can be pinned with stable ID', (await stored()).dock.includes(EXTRA) && (await state()).dock.length === 9);
+    await act('editor.add.' + EXTRA);
+    check('Native app can be pinned with stable ID beyond nine', (await stored()).dock.includes(EXTRA) && (await state()).dock.length === 10);
     check('Native pin retains readable metadata for failed discovery', (await stored()).appRecords.some(a => a.id === EXTRA && a.name === UNSAFE_NAME));
     await current.reload(); await ready(); check('Native pin survives reload', (await state()).dock.includes(EXTRA));
     await editor(); const ids = (await state()).dock;
@@ -663,7 +982,7 @@ try {
     check('Overview has all six settings groups', same((await call('actions')).filter(a => expected.includes(a)).sort(), expected.slice().sort()));
     const specs = {
       background: { bg: ['dark', 'light', 'photo'] },
-      layout: { layout: ['list', 'dock'], apps: ['icons', 'both', 'text'], controls: ['icons', 'both', 'text'] },
+      layout: { layout: ['list', 'dock', 'grid'], tiles: ['glass', 'color'], apps: ['icons', 'both', 'text'], controls: ['icons', 'both', 'text'] },
       typography: { font: (await state()).fonts.available },
       focus: { focus: ['type', 'glass'], material: ['soft', 'frost', 'tint'] }
     };
@@ -689,7 +1008,7 @@ try {
     check('Rotation Back restores its Background row', (await state()).settingsGroup === 'background' && (await state()).focusAction === 'background.rotation', await call('where'));
     await group('samsung');
     const samsungActions = await call('actions');
-    check('Samsung group shows both native actions', samsungActions.includes('samsung.home') && samsungActions.includes('samsung.settings'));
+    check('Samsung group shows Home, TV settings and diagnostic actions', samsungActions.includes('samsung.home') && samsungActions.includes('samsung.settings') && samsungActions.includes('samsung.sound'));
   });
   await run('Settings focus never changes the applied Home', async () => {
     await page();
@@ -1147,6 +1466,59 @@ try {
     check('Browser launch honestly requires TV', /TV/.test(await current.locator('#stage').innerText()));
     await nav('back'); await library();
     check('Browser All Apps has no installed fixtures', /TV/.test(await current.locator('#stage').innerText()) && !(await current.locator('[data-action^="apps.open."]').count()));
+  });
+  await run('Timing recorder is inert when off and records when on', async () => {
+    const LOG = 'cleanframe.perf.log.v1', realKeys = ['ArrowDown', 'ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'];
+    const turnOn = async p => { await p.addInitScript(() => { if (!sessionStorage.getItem('__perfSeeded')) { localStorage.setItem('cleanframe.perf', '1'); sessionStorage.setItem('__perfSeeded', '1'); } }); };
+    const actions = async () => {
+      for (const key of realKeys) { await current.keyboard.press(key); await current.waitForTimeout(40); }
+      await scene('home'); await group('samsung'); await act('samsung.network'); await current.waitForSelector('.section-network .is-info');
+      await nav('back'); await scene('home'); await act('home.app.netflix');
+      await current.waitForFunction(() => __tv.calls.some(c => c.method === 'launch')); await current.waitForTimeout(300);
+      await current.evaluate(() => { __setHidden(true); __setHidden(false); });
+      await current.waitForTimeout(300);
+    };
+    const keysOf = () => current.evaluate(() => Object.keys(localStorage).sort());
+    const readLog = () => current.evaluate(key => { const raw = localStorage.getItem(key); return raw === null ? null : JSON.parse(raw); }, LOG);
+    const num = v => typeof v === 'number' && Number.isFinite(v);
+
+    await page(); await actions();
+    const offPerf = await call('perf'), offKeys = await keysOf(), offSaved = await current.evaluate(() => localStorage.getItem('cleanframe.home.v1'));
+    check('Recorder off by default', offPerf.on === false, offPerf);
+    check('Recorder off writes no log', await current.evaluate(key => localStorage.getItem(key), LOG) === null);
+    check('Recorder off adds no storage keys', same(offKeys, ['cleanframe.home.v1']) , offKeys);
+    await closePage();
+
+    await page({}, turnOn); await actions();
+    const onPerf = await call('perf'), onKeys = await keysOf(), onSaved = await current.evaluate(() => localStorage.getItem('cleanframe.home.v1'));
+    const log = await readLog();
+    check('Recorder on when seeded', onPerf.on === true, onPerf);
+    check('Saved log is an array of at most 600 entries', Array.isArray(log) && log.length > 0 && log.length <= 600, log && log.length);
+    check('Log holds exactly one boot id', new Set(log.map(e => e.b)).size === 1 && log[0].b === onPerf.boot, [...new Set(log.map(e => e.b))]);
+    const boot = log.find(e => e.t === 'boot'), frame = log.find(e => e.t === 'boot-frame');
+    check('Boot entry has numeric at, main, init and look', !!boot && ['at', 'main', 'init', 'look'].every(k => num(boot[k])), boot);
+    check('Boot-frame entry has f1 <= f2', !!frame && num(frame.f1) && num(frame.f2) && frame.f1 <= frame.f2, frame);
+    const keyEntries = log.filter(e => e.t === 'key');
+    check('Every real key press has a key entry', keyEntries.length >= realKeys.length, keyEntries.length);
+    check('Key entries carry numeric h, f1, f2, wait and string from, to', keyEntries.every(e => ['h', 'f1', 'f2', 'wait'].every(k => num(e[k])) && typeof e.from === 'string' && typeof e.to === 'string'), keyEntries.find(e => !(['h', 'f1', 'f2', 'wait'].every(k => num(e[k])) && typeof e.from === 'string' && typeof e.to === 'string')));
+    const iLaunch = log.findIndex(e => e.t === 'launch'), iDone = log.findIndex(e => e.t === 'launch-done');
+    check('Launch entry has numeric pre and api and launch-done follows', iLaunch >= 0 && num(log[iLaunch].pre) && num(log[iLaunch].api) && iDone > iLaunch, { iLaunch, iDone });
+    check('Panel entry matches the page opened', log.some(e => e.t === 'panel' && e.group === 'network'), log.filter(e => e.t === 'panel'));
+    const iHide = log.findIndex(e => e.t === 'hide'), iShow = log.findIndex(e => e.t === 'show');
+    check('Hide entry is followed by a show entry', iHide >= 0 && iShow > iHide, { iHide, iShow });
+    check('Saved preferences are identical with the recorder on', onSaved === offSaved, { off: offSaved, on: onSaved });
+    check('Recorder adds only its own storage keys', same(onKeys.filter(k => !k.startsWith('cleanframe.perf')), offKeys), onKeys);
+    await closePage();
+
+    const synthetic = Array.from({ length: 500 }, (_, i) => ({ t: 'key', at: i, b: 'old', w: i, k: 'down', from: 'home', to: 'home', wait: 0, h: 1, f1: 1, f2: 2 }))
+      .concat(Array.from({ length: 100 }, (_, i) => ({ t: 'boot', at: i, b: 'old' + i, w: i })));
+    await page({}, async p => { await turnOn(p); await p.addInitScript(([key, value]) => { if (!sessionStorage.getItem('__logSeeded')) { localStorage.setItem(key, value); sessionStorage.setItem('__logSeeded', '1'); } }, [LOG, JSON.stringify(synthetic)]); });
+    for (const key of ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft']) { await current.keyboard.press(key); await current.waitForTimeout(40); }
+    await current.waitForTimeout(300);
+    const perf = await call('perf'), capped = await readLog();
+    check('Capped log stays at 600 entries or fewer', perf.on === true && Array.isArray(capped) && capped.length <= 600, capped && capped.length);
+    check('Capped log keeps all 100 boot entries from the older log', capped.filter(e => /^old\d+$/.test(e.b) && e.t === 'boot').length === 100, capped.filter(e => e.t === 'boot').length);
+    check('Capped log still holds the new boot', capped.some(e => e.b === perf.boot && e.t === 'boot'), perf);
   });
   section = 'Run integrity';
   report.sourceAfter = hashes();

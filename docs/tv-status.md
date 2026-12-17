@@ -4,6 +4,37 @@ Recorded through 20 October 2026. These results describe the maintainer's TV. Ot
 
 Reports from other owners are listed separately in [TV compatibility evidence](compatibility.md). They do not change the reference results below.
 
+## 2022 Frame fork status
+
+Updated 16 December 2026 for the `drwolfen/CleanFrame` fork targeting
+`QE65LS03BAUXXH` (2022 Frame, Tizen 6.5, firmware version not exposed).
+
+The following are source/browser-checked changes, not physical-TV results for
+this fork:
+- Native screen routing from the 2022 Frame reports: TV settings uses
+  `org.tizen.menu` below Tizen 7 with `com.samsung.tv.coba.setting` fallback;
+  Samsung Home uses the Smart Hub app-control route with plain launch fallback;
+  Art Mode uses a plain `org.tizen.art-app` launch.
+- HDMI Back returns to the TV's active HDMI input; multi-provider `VIDEOSOURCE`
+  records are merged; regional YouTube/Prime names are recognised and Samsung
+  TV Plus is filtered.
+- Merge of the measured Tizen 6.5 performance/UI work: Grid layout, 30-app Home,
+  Recently watched, App tile style, Sound/Network/TV information pages, lazy
+  `webapis.js`, baseline JPEG wallpapers, startup painting changes and speed
+  passes. Those measurements came from other owners' TVs, not this Frame.
+- Optional Art Mode idle timer (default off; 5/10/30 minutes), saved as
+  `artIdle`. It has only simulated browser timing coverage.
+- Cold start keeps the Home scene hidden until the first look is ready or four
+  seconds pass. Physical cold-boot feel remains unverified.
+- A separate source-only [2022 Frame native Home profile](../../scripts/native-home/frame-2022/README.md)
+  exists for firmware `T-PTMDEUC-1720.7`. No helper has been built, staged, or
+  applied on this fork's TV from this checkout.
+
+Run `npm run check` and `CLEANFRAME_PUBLIC_FONTS=1 npm run check:browser` for the
+current offline source checks. Before claiming a device result, test Settings,
+Samsung Home, Art Mode, HDMI Back, Art Mode idle timer, startup and any native
+Home profile visibly on the TV with its own recovery baseline.
+
 ## Hardware and OS
 
 | Item | Reference setup |

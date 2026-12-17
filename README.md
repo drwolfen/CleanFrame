@@ -29,7 +29,7 @@ The public preview uses the included Manrope, Geist and Newsreader fonts.
 
 ## What you can change
 
-- Choose a List or Dock layout, with icons, names or both.
+- Choose a List, Dock or Grid layout, with icons, names or both, and Glass or App colour tiles.
 - Use a photograph, light or dark background, with a simple 12-hour clock.
 - Adjust typography, focus and glass materials through the same Settings interface.
 - Choose and reorder Home apps; discover installed apps on the TV.
@@ -57,6 +57,8 @@ See [working with an agent](docs/for-agents.md) for the TV setup prompt and the 
 ## Put it on a TV
 
 Use the staged [Samsung The Frame setup guide](docs/agent-tv-setup-guide.md) to understand the process used on my TV and adapt it to yours. It covers the remote's Developer Mode sequence, official Samsung tools, your own certificates and app identity, installation, visible checks and recovery.
+
+For rolling CleanFrame out to more TVs, including other brands with the same look and feel, and for the Windows build/sign/install commands, see [deployment and whole-house expansion](docs/deployment-and-expansion.md). In short: the whole interface is platform-neutral and all platform-specific code is isolated in `app/device.js`, so more Samsung TVs are a straightforward per-TV repeat, while other brands (LG webOS, Android/Google TV, and others) each need their own device adapter and packaging, and some (Roku, Vizio) do not allow a third-party launcher at all.
 
 The [latest release](https://github.com/nthnclrk/CleanFrame/releases/latest) includes an unsigned, public-font widget for inspection and adaptation. For your installation, build from source using your own identity in `.local/signing.json` and sign with your own certificates. The download is not a ready-to-install signed package.
 
@@ -92,6 +94,7 @@ npm run export:public
 | `app/` | Current packaged UI and runtime assets |
 | `scripts/` | Preview, validation, asset generation and reference TV tools |
 | [Development](docs/development.md) / [testing](docs/testing.md) | Runtime map, preferences, checks and device boundaries |
+| [Deployment and expansion](docs/deployment-and-expansion.md) | Per-TV rollout (Windows commands), native Home, soundbars, and porting to other brands |
 | [Assets](docs/assets.md) / [third-party notices](THIRD_PARTY_NOTICES.md) | Rendering recipes, font separation and asset provenance |
 | [Asset sources](docs/asset-sources.md) | Photo credits and verification of the bundled third-party assets |
 | `.local/`, `dist/` | Ignored private setup, recovery data, generated files and packages |

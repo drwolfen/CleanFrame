@@ -23,8 +23,16 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .stage [data-z]{cursor:pointer}
 .stage .ico{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .home{position:absolute;left:0;top:0;width:1920px;height:1080px}
-.bg{position:absolute;left:0;top:0;width:1920px;height:1080px}
+/* The photo and its overlays keep their own layer. On the stage layer they were repainted with every change to the
+   interface drawn over them, and the TV, which paints in software, had often evicted the decoded photo by then and
+   spent about 280 ms decoding it again. The small Home preview behind Settings pages shows this same layer scaled
+   down: painting the photo again at preview size meant another decode of the photo each time a page opened. */
+.bg{position:absolute;left:0;top:0;width:1920px;height:1080px;will-change:transform}
 .photo{position:absolute;left:0;top:0;width:1920px;height:1080px;max-width:none;object-fit:cover;object-position:50% 50%}
+/* Until the first photo is in place the photo layer has only its shading to show, over a ground that is nearly black
+   already. Painting that shading cost the TV three passes at start (about 630 ms of painting), so it waits for the photo. */
+.is-bare .bg{visibility:hidden}
+.stage.is-booting .scene{visibility:hidden}
 .scrim{position:absolute;left:0;top:560px;width:1920px;height:520px;background:linear-gradient(to bottom,rgba(4,10,12,0),rgba(4,10,12,.42) 70%,rgba(4,10,12,.52))}
 .shade{position:absolute;left:0;top:0;width:1920px;height:300px;background:linear-gradient(to bottom,rgba(4,10,12,.32),rgba(4,10,12,.14) 150px,rgba(4,10,12,0))}
 .tone-light .shade{background:linear-gradient(to bottom,rgba(4,10,12,.42),rgba(4,10,12,.2) 160px,rgba(4,10,12,0))}
@@ -32,7 +40,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .tone-light .ut-dim{background:radial-gradient(ellipse 640px 240px at 1620px 104px,rgba(10,8,6,.30),rgba(10,8,6,0))}
 .bg-photo .ut-dim{display:block}
 .bg-dark .bg,.bg-light .bg{display:none}
-.is-sheet .home,.is-sheet .bg{visibility:hidden}
+/* A sheet is opaque and covers the stage, so Home and the photo stay painted underneath it: hiding them made the
+   engine throw their painting away and paint it again on the way back to Home. Home takes no pointer input meanwhile,
+   and the sheet is stacked above everything in Home (the highest there is 5) and below the status line (7). */
+.is-sheet .home{pointer-events:none}
+.is-sheet .sheet{z-index:6}
 
 /* Caption: the clock, or the name of the mode Home is in */
 .caption{position:absolute;left:140px;top:72px;display:flex;flex-direction:column;max-width:1040px}
@@ -47,8 +59,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .utils{position:absolute;right:112px;top:72px;display:flex;align-items:center}
 .u{height:64px;padding:0 26px 0 20px;border-radius:32px;display:inline-flex;align-items:center;font-size:30px;font-weight:500;letter-spacing:-.3px;white-space:nowrap;color:var(--mute);background:none;text-shadow:0 1px 2px rgba(0,0,0,.32);transition:background-color 140ms linear,color 140ms linear}
 .u .ico{width:32px;height:32px}
-.l-dock .u,.l-list .u{max-width:600px}
-.l-dock .u-label,.l-list .u-label{overflow:hidden;text-overflow:ellipsis}
+.l-dock .u,.l-grid .u,.l-list .u{max-width:600px}
+.l-dock .u-label,.l-grid .u-label,.l-list .u-label{overflow:hidden;text-overflow:ellipsis}
 .u.is-focus{background:var(--solid);color:var(--solid-ink);text-shadow:none}
 .u.is-idle{color:var(--faint)}
 .u.is-idle.is-focus{color:var(--solid-mute)}
@@ -74,7 +86,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .util-focus-label.is-on{opacity:1}
 
 /* ---------- Glass Dock ---------- */
-.dock{position:absolute;left:208px;top:676px;width:1504px;height:232px}
+/* The dock is stacked above the Home controls for the reason given at .l-grid .gh: they never overlap, and the engine
+   otherwise moves the controls to a new layer and back around every dock animation. */
+.dock{position:absolute;z-index:4;left:208px;top:676px;width:1504px;height:232px}
 .mat{position:absolute;left:0;top:0;right:0;bottom:0;border-radius:48px;overflow:hidden;transform:translateZ(0)}
 .mat-img{position:absolute;left:0;top:0;width:1920px;height:1080px;max-width:none;object-fit:cover;object-position:50% 50%}
 .mat-scrim{position:absolute;left:0;top:0;width:1920px;height:520px;background:linear-gradient(to bottom,rgba(4,10,12,0),rgba(4,10,12,.42) 70%,rgba(4,10,12,.52))}
@@ -92,9 +106,6 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 /* One edge: a top hairline that follows the radius. No lower highlight, no outer shadow. */
 .mat::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border-radius:48px;box-shadow:inset 0 1px 0 rgba(255,255,255,.24);pointer-events:none}
 .shelf{position:absolute;left:16px;top:0;bottom:0;width:1472px;overflow:hidden}
-.shelf.fade-r{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 96px),rgba(0,0,0,.55));mask-image:linear-gradient(to right,#000 calc(100% - 96px),rgba(0,0,0,.55))}
-.shelf.fade-l{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 96px),rgba(0,0,0,.55));mask-image:linear-gradient(to left,#000 calc(100% - 96px),rgba(0,0,0,.55))}
-.shelf.fade-l.fade-r{-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,.55),#000 64px,#000 calc(100% - 96px),rgba(0,0,0,.55));mask-image:linear-gradient(to right,rgba(0,0,0,.55),#000 64px,#000 calc(100% - 96px),rgba(0,0,0,.55))}
 .track{position:absolute;left:0;top:0;height:232px;transition:transform var(--t) var(--ease);will-change:transform}
 .plate{position:absolute;left:0;top:16px;width:288px;height:200px;border-radius:100px;opacity:0;transition:transform var(--t) var(--ease),opacity 120ms linear;will-change:transform}
 .plate-fill{position:absolute;left:0;top:0;right:0;bottom:0;border-radius:100px;background:var(--plate);box-shadow:var(--plate-edge);-webkit-mask-image:radial-gradient(circle 100px at 100px 100px,#000 99%,transparent 100%),radial-gradient(circle 100px at calc(100% - 100px) 100px,#000 99%,transparent 100%),radial-gradient(circle 100px at 100px calc(100% - 100px),#000 99%,transparent 100%),radial-gradient(circle 100px at calc(100% - 100px) calc(100% - 100px),#000 99%,transparent 100%),linear-gradient(to right,transparent 0,transparent 100px,#000 100px,#000 calc(100% - 100px),transparent calc(100% - 100px),transparent 100%),linear-gradient(to bottom,transparent 0,transparent 100px,#000 100px,#000 calc(100% - 100px),transparent calc(100% - 100px),transparent 100%);mask-image:radial-gradient(circle 100px at 100px 100px,#000 99%,transparent 100%),radial-gradient(circle 100px at calc(100% - 100px) 100px,#000 99%,transparent 100%),radial-gradient(circle 100px at 100px calc(100% - 100px),#000 99%,transparent 100%),radial-gradient(circle 100px at calc(100% - 100px) calc(100% - 100px),#000 99%,transparent 100%),linear-gradient(to right,transparent 0,transparent 100px,#000 100px,#000 calc(100% - 100px),transparent calc(100% - 100px),transparent 100%),linear-gradient(to bottom,transparent 0,transparent 100px,#000 100px,#000 calc(100% - 100px),transparent calc(100% - 100px),transparent 100%)}
@@ -109,6 +120,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .bg-photo.db-quiet.m-soft .dock .plate.on-focus .plate-fill,.bg-photo.db-quiet.m-tint .dock .plate.on-focus .plate-fill{background:linear-gradient(170deg,rgba(255,255,255,.30),rgba(255,255,255,.10) 52%,rgba(255,255,255,.08))}
 .tile{position:absolute;left:0;top:16px;width:288px;height:200px;border-radius:100px;transition:transform var(--t) var(--ease)}
 .tile.is-outside-icon{opacity:0;pointer-events:none}
+.tile.is-partial{opacity:.35}
 .at-arrange .tile:not(.is-focus):not(.is-lifted){background:rgba(255,255,255,.08)}
 .mark{position:relative;display:block;flex:none}
 .mark img,.mark .mk{position:absolute;max-width:none}.mark .mk{display:block;background:currentColor;-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}.mark.is-bad>*{visibility:hidden}
@@ -116,11 +128,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .monogram span{position:relative;width:1.65em;height:1.65em;display:flex;align-items:center;justify-content:center;border-radius:.4em}.monogram span::after{content:"";position:absolute;top:0;right:0;bottom:0;left:0;border:2px solid currentColor;border-radius:inherit;opacity:.38}
 .native-icon img{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:contain}
 .native-icon.has-native-icon>span{visibility:hidden}
-.tile .mark{position:absolute;left:84px;top:34px;opacity:.84;transition:opacity 160ms linear,transform var(--t) var(--ease)}
+.tile .mark{position:absolute;left:84px;top:34px;opacity:.84;transition:opacity 160ms linear}
 .tile .label{position:absolute;left:4px;right:4px;top:128px;text-align:center;font-size:36px;line-height:44px;letter-spacing:-.8px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.84;transition:opacity 160ms linear}
 .tile .t-name{position:absolute;left:12px;right:12px;top:72px;text-align:center;font-size:40px;line-height:56px;letter-spacing:-1px;font-weight:600;white-space:nowrap;overflow:hidden;opacity:.84;transition:opacity 160ms linear}
 .tile.is-focus .mark,.tile.is-focus .label,.tile.is-focus .t-name,.tile.is-lifted .mark,.tile.is-lifted .label,.tile.is-lifted .t-name{opacity:1}
-.tile.is-focus .mark,.tile.is-lifted .mark{transform:translateY(-3px) scale(1.04)}
+.tile.is-focus .mark,.tile.is-lifted .mark{transform:translateY(-3px)}
 .tile.is-sel .mark,.tile.is-sel .label,.tile.is-sel .t-name{opacity:.94}
 .tile.k-ph .mark,.tile.k-ph .label,.tile.k-ph.is-focus .mark,.tile.k-ph.is-focus .label{opacity:.5;transform:none}
 .tile .add{position:absolute;left:116px;top:40px;width:56px;height:56px;opacity:.84}
@@ -135,7 +147,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .is-lifted .nudge{opacity:.9}
 .is-lifted.no-l .nudge-l,.is-lifted.no-r .nudge-r{opacity:0}
 .tile.is-press .mark{animation:press 300ms var(--ease)}
-@keyframes press{0%{transform:translateY(-3px) scale(1.04)}40%{transform:translateY(0) scale(.94)}100%{transform:translateY(-3px) scale(1.04)}}
+@keyframes press{0%{transform:translateY(-3px)}40%{transform:translateY(3px)}100%{transform:translateY(-3px)}}
 .dock.is-empty .shelf{display:none}
 .dock-empty{position:absolute;left:0;top:0;right:0;bottom:0;display:none;flex-direction:column;align-items:center;justify-content:center}
 .dock.is-empty .dock-empty{display:flex}
@@ -167,11 +179,14 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .bg-photo.lc-2 .ph-col{background:linear-gradient(to right,rgba(10,8,6,.28) 0,rgba(10,8,6,.28) 600px,rgba(10,8,6,0) 1040px)}
 .bg-photo.lc-3 .ph-col{background:linear-gradient(to right,rgba(10,8,6,.32) 0,rgba(10,8,6,.32) 600px,rgba(10,8,6,0) 1040px)}
 .ph-scene{position:absolute;left:0;top:0;width:1920px;height:1080px;pointer-events:none}
-.l-list .ph-scene{display:block}
+/* The List scene is stacked above the Home controls for the same reason. What was drawn over the scene before still
+   is, in the same order: the focused app's name, the fading copy of the scene during a mode change, the status line. */
+.l-list .ph-scene{display:block;z-index:4}
+.l-list .app-focus-name{z-index:5}
 .ph-list{position:absolute;z-index:2;left:112px;top:72px;width:1200px;height:944px;overflow:hidden;pointer-events:auto;-webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,0.0000) 0px,rgba(0,0,0,0.0156) 20.5px,rgba(0,0,0,0.0625) 41px,rgba(0,0,0,0.1406) 61.5px,rgba(0,0,0,0.2500) 82px,rgba(0,0,0,0.3906) 102.5px,rgba(0,0,0,0.5625) 123px,rgba(0,0,0,0.7656) 143.5px,rgba(0,0,0,1.0000) 164px,#000 788px,rgba(0,0,0,0.7656) 807.5px,rgba(0,0,0,0.5625) 827px,rgba(0,0,0,0.3906) 846.5px,rgba(0,0,0,0.2500) 866px,rgba(0,0,0,0.1406) 885.5px,rgba(0,0,0,0.0625) 905px,rgba(0,0,0,0.0156) 924.5px,rgba(0,0,0,0.0000) 944px);mask-image:linear-gradient(to bottom,rgba(0,0,0,0.0000) 0px,rgba(0,0,0,0.0156) 20.5px,rgba(0,0,0,0.0625) 41px,rgba(0,0,0,0.1406) 61.5px,rgba(0,0,0,0.2500) 82px,rgba(0,0,0,0.3906) 102.5px,rgba(0,0,0,0.5625) 123px,rgba(0,0,0,0.7656) 143.5px,rgba(0,0,0,1.0000) 164px,#000 788px,rgba(0,0,0,0.7656) 807.5px,rgba(0,0,0,0.5625) 827px,rgba(0,0,0,0.3906) 846.5px,rgba(0,0,0,0.2500) 866px,rgba(0,0,0,0.1406) 885.5px,rgba(0,0,0,0.0625) 905px,rgba(0,0,0,0.0156) 924.5px,rgba(0,0,0,0.0000) 944px)}
 .ph-rows{position:absolute;left:0;top:0;width:1200px;transition:transform var(--t) var(--ease);will-change:transform}
 .ph-row{position:absolute;left:0;top:0;width:1200px;height:128px;transition:transform var(--t) var(--ease)}
-.ph-group{position:absolute;left:0;top:0;width:100%;height:100%;opacity:.8;transform-origin:28px 64px;transition:opacity 160ms linear,transform var(--t) var(--ease)}
+.ph-group{position:absolute;left:0;top:0;width:100%;height:100%;opacity:.8;transform-origin:28px 64px;transition:opacity 160ms linear}
 .ph-group .mark{position:absolute;left:28px;top:32px}
 .ph-name{position:absolute;left:128px;top:10px;max-width:992px;font-size:88px;line-height:104px;font-weight:600;letter-spacing:-1.8px;color:var(--ph-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 2px rgba(14,10,6,.32),0 3px 14px rgba(14,10,6,.24)}
 .f-glass .ph-row.is-focus .ph-group,.f-glass .ph-row.is-sel .ph-group{opacity:1}
@@ -192,6 +207,13 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .ph-plate.is-outgoing{opacity:0}
 .ph-plate.is-preparing{opacity:0!important;transition:none!important}
 .ph-field{position:absolute;left:0;top:0;width:1920px;height:1080px;transform:translate3d(-112px,0,0)}
+/* Each List plate shows a window onto a full-stage image that is moved to keep it registered with the photo. Without
+   the hint the engine threw away the image's painted tiles on every move and painted them again, about half a second
+   of work per arrow press. Tint scales the image, and a hinted layer would be shown as a scaled copy, so Tint keeps
+   the original behaviour. The focus lens of the Home controls is built the same way and paid the same cost on every
+   press in the controls row (about 190 ms of painting), so it carries the same hint. */
+.ph-scene .ph-field,.ut-lens .ph-field{will-change:transform}
+.m-tint .ph-scene .ph-field,.m-tint .ut-lens .ph-field{will-change:auto}
 .ph-field-img{position:absolute;left:0;top:0;width:1920px;height:1080px;max-width:none;object-fit:cover;object-position:50% 50%}
 .ph-veil{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(12,10,8,.12)}
 .tone-light .ph-veil{background:rgba(12,10,8,.2)}
@@ -224,7 +246,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .ph-empty{position:absolute;left:140px;top:220px;display:none;color:var(--ph-ink)}
 .ph-empty.is-on{display:block;pointer-events:auto}
 .ph-empty p{font-size:64px;line-height:88px;font-weight:600;letter-spacing:-1.8px;margin-bottom:28px}
-.ph-ghost{z-index:4;opacity:0;animation:ph-out 160ms linear both}
+.ph-ghost{z-index:6;opacity:0;animation:ph-out 160ms linear both}
 .ph-ghost,.ph-ghost *{pointer-events:none!important}
 .ph-incoming{animation:ph-in 160ms linear both}
 @keyframes ph-out{from{opacity:1}to{opacity:0}}
@@ -236,8 +258,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .bg-dark .sheet-bg,.bg-light .sheet-bg,.bg-dark .sheet-veil,.bg-light .sheet-veil{display:none}
 .at-appearance .sheet,.at-wallpaper .sheet{z-index:1}
 .bg-photo.m-tint .sheet{--plate:rgba(14,12,10,.42);--lift:rgba(14,12,10,.62);--plate-edge:none}
-.sheet-bg{position:absolute;left:0;top:0;width:1920px;height:1080px;max-width:none;object-fit:cover}
-.sheet-veil{position:absolute;left:0;top:0;width:1920px;height:1080px;background:rgba(8,12,14,.42)}
+/* The Settings background is a small image stretched over the stage, which the TV paints slowly. On its own layer it is
+   painted once; on the layer of the rows it was painted again with every focus move and every page change. The veil
+   gets a layer too, so the rows are the only thing left on the layer that changes. */
+.sheet-bg{position:absolute;left:0;top:0;width:1920px;height:1080px;max-width:none;object-fit:cover;will-change:transform}
+.sheet-veil{position:absolute;left:0;top:0;width:1920px;height:1080px;background:rgba(8,12,14,.42);will-change:transform}
 .view{position:absolute;left:0;top:0;width:1920px;height:1080px}
 .s-title{position:absolute;left:140px;top:72px;font-size:56px;line-height:64px;font-weight:500;letter-spacing:-1.6px;white-space:nowrap}
 .s-sub{position:absolute;left:140px;top:148px;max-width:1080px;font-size:30px;line-height:40px;font-weight:500;letter-spacing:-.2px;color:var(--mute)}
@@ -264,8 +289,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .gt{position:absolute;left:0;top:0;width:320px;height:216px;border-radius:48px;transition:background-color 140ms linear}
 .glow{position:absolute;left:0;top:0;right:0;bottom:0;border-radius:48px;background:var(--plate);box-shadow:var(--plate-edge);opacity:0;transition:opacity 140ms linear;pointer-events:none;-webkit-mask-image:radial-gradient(circle 48px at 48px 48px,#000 99%,transparent 100%),radial-gradient(circle 48px at calc(100% - 48px) 48px,#000 99%,transparent 100%),radial-gradient(circle 48px at 48px calc(100% - 48px),#000 99%,transparent 100%),radial-gradient(circle 48px at calc(100% - 48px) calc(100% - 48px),#000 99%,transparent 100%),linear-gradient(to right,transparent 0 48px,#000 48px calc(100% - 48px),transparent calc(100% - 48px)),linear-gradient(to bottom,transparent 0,transparent 48px,#000 48px,#000 calc(100% - 48px),transparent calc(100% - 48px),transparent 100%);mask-image:radial-gradient(circle 48px at 48px 48px,#000 99%,transparent 100%),radial-gradient(circle 48px at calc(100% - 48px) 48px,#000 99%,transparent 100%),radial-gradient(circle 48px at 48px calc(100% - 48px),#000 99%,transparent 100%),radial-gradient(circle 48px at calc(100% - 48px) calc(100% - 48px),#000 99%,transparent 100%),linear-gradient(to right,transparent 0,transparent 48px,#000 48px,#000 calc(100% - 48px),transparent calc(100% - 48px),transparent 100%),linear-gradient(to bottom,transparent 0,transparent 48px,#000 48px,#000 calc(100% - 48px),transparent calc(100% - 100px),transparent 100%)}
 .gt.is-focus .glow{opacity:1}
-.gt .mark{position:absolute;left:100px;top:26px;opacity:.88;transition:opacity 160ms linear,transform var(--t) var(--ease)}
-.gt.is-focus .mark{opacity:1;transform:translateY(-3px) scale(1.04)}
+.gt .mark{position:absolute;left:100px;top:26px;opacity:.88;transition:opacity 160ms linear}
+.gt.is-focus .mark{opacity:1;transform:translateY(-3px)}
 .gt .label{position:absolute;left:14px;width:292px;top:100px;text-align:center;font-size:30px;line-height:36px;font-weight:500;letter-spacing:-.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gt .kind{position:absolute;right:14px;top:12px;font-size:22px;line-height:26px;font-weight:500;letter-spacing:.6px;text-transform:uppercase;color:var(--mute)}
 .gt .state{position:absolute;left:14px;top:12px;height:26px;display:flex;align-items:center;font-size:22px;line-height:26px;font-weight:500;color:var(--mute);white-space:nowrap}
@@ -293,8 +318,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .grid-label{top:452px}
 
 /* Panel content uses an inner group so Type focus does not move the layout box. */
-.gt .panel-content,.sc .panel-content{position:absolute;top:0;right:0;bottom:0;left:0;transform-origin:50% 50%;transition:transform var(--t) var(--ease)}
-.er-name .panel-content,.eo .panel-content{display:flex;align-items:center;min-width:0;flex:1;height:100%;transform-origin:0 50%;transition:transform var(--t) var(--ease)}
+.gt .panel-content,.sc .panel-content{position:absolute;top:0;right:0;bottom:0;left:0;transform-origin:50% 50%}
+.er-name .panel-content,.eo .panel-content{display:flex;align-items:center;min-width:0;flex:1;height:100%;transform-origin:0 50%}
 .er-name .er-text{min-width:0}
 .f-type .sheet .gt,.f-type .sheet .er-name,.f-type .sheet .eo,.f-type .sheet .sc{background:none;box-shadow:none;opacity:.70;transition:opacity 160ms linear,transform var(--t) var(--ease)}
 .f-type .sheet .gt.is-focus,.f-type .sheet .er-name.is-focus,.f-type .sheet .eo.is-focus,.f-type .sheet .sc.is-focus,.f-type .sheet .sc.is-lifted,.f-type .sheet .er.is-lifted .er-name{background:none;box-shadow:none;opacity:1}
@@ -321,7 +346,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 /* B: two-zone Home editor */
 .z-home,.z-other{top:216px}
 .z-other{left:1068px}
-.ed-home{position:absolute;left:112px;top:264px;width:880px;height:752px}
+.ed-home-view{position:absolute;left:96px;top:248px;width:928px;height:784px;overflow:hidden}
+.ed-home{position:absolute;left:16px;top:16px;width:880px;height:752px;will-change:transform}
 .er{position:absolute;left:0;top:0;width:880px;height:72px;display:flex;transition:transform var(--t) var(--ease)}
 .er-name{flex:1;min-width:0;display:flex;align-items:center;padding:0 24px 0 16px;border-radius:24px;font-size:34px;font-weight:500;letter-spacing:-.5px;white-space:nowrap;transition:background-color 140ms linear}
 .er-num{width:36px;text-align:right;font-size:28px;color:var(--mute);font-variant-numeric:tabular-nums}
@@ -347,9 +373,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .eo-verb{margin-left:auto;flex:none}
 .eo-verb:empty{display:none}
 .eo-sep{position:absolute;left:28px;top:0;height:56px;line-height:60px;font-size:28px;font-weight:600;color:var(--faint);white-space:nowrap}
-.ed-origin{position:absolute;left:96px;top:0;width:6px;height:40px;border-radius:3px;background:var(--faint);opacity:0}
+.ed-origin{position:absolute;left:0;top:0;width:6px;height:40px;border-radius:3px;background:var(--faint);opacity:0}
 .ed-origin.is-on{opacity:1}
-.ed-order-break{position:absolute;left:140px;top:0;width:824px;height:24px;display:none;align-items:center;font-size:20px;line-height:24px;letter-spacing:.1px;color:var(--faint)}
+.ed-order-break{position:absolute;left:44px;top:0;width:824px;height:24px;display:none;align-items:center;font-size:20px;line-height:24px;letter-spacing:.1px;color:var(--faint)}
 .ed-order-break.is-on{display:flex}
 .ed-order-break::after{content:"";height:1px;flex:1;background:var(--line)}
 .editor-before,.editor-after{left:1408px;width:32px}
@@ -357,7 +383,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .editor-after{top:976px}
 
 /* The focused control carries its own persistent retry state. */
-.focus-status{position:absolute;z-index:5;height:28px;display:none;align-items:center;justify-content:center;text-align:center;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.2px;color:var(--warn);white-space:nowrap;pointer-events:none}
+.focus-status{position:absolute;z-index:7;height:28px;display:none;align-items:center;justify-content:center;text-align:center;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.2px;color:var(--warn);white-space:nowrap;pointer-events:none}
 .focus-status.is-on{display:flex}
 .focus-status.dark-ink{color:var(--solid-warn)}
 .focus-status.photo-status{background:none}
@@ -381,7 +407,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 }
 
 /* ---------- Unified appearance ---------- */
-.stage{--mute:rgba(246,241,231,.76);--faint:rgba(246,241,231,.58);--line:rgba(246,241,231,.18);--knock:#1d1a16;--solid-mute:rgba(29,26,22,.68);--solid-warn:#8a4b00;--ink:#f6f1e7;--ground:#0d0d0d;--tr-ink:var(--ink);--br-ink:var(--ink);--tr-rest:.62;--br-rest:.62;--tr-peer:.434;--br-peer:.434;--tr-a:.20;--tr-b:.12;--br-a:.20;--br-b:.12;--tr-under:rgba(14,10,6,.38);--br-under:rgba(14,10,6,.38);--tr-shadow:0 1px 2px rgba(14,10,6,.4),0 2px 8px rgba(14,10,6,.24);--br-shadow:var(--tr-shadow);background:var(--ground)}
+.stage{--mute:rgba(246,241,231,.76);--faint:rgba(246,241,231,.58);--line:rgba(246,241,231,.18);--knock:#1d1a16;--solid-mute:rgba(29,26,22,.68);--solid-warn:#8a4b00;--ink:#f6f1e7;--ground:#0d0d0d;--tr-ink:var(--ink);--br-ink:var(--ink);--tr-rest:.62;--br-rest:.62;--tr-peer:.434;--br-peer:.434;--tr-under:rgba(14,10,6,.38);--br-under:rgba(14,10,6,.38);--tr-shadow:0 1px 2px rgba(14,10,6,.4),0 2px 8px rgba(14,10,6,.24);--br-shadow:var(--tr-shadow);background:var(--ground)}
 .bg-light{--mute:rgba(29,26,22,.70);--faint:rgba(29,26,22,.52);--line:rgba(29,26,22,.14);--knock:#f2efe8;--solid-mute:rgba(242,239,232,.72);--solid-warn:#e8b36a;--ground:#f2efe8;--ink:#1d1a16;--warn:#8a4b00;--solid:#1d1a16;--solid-ink:#f2efe8;--plate:rgba(29,26,22,.07);--plate-edge:none;--lift:rgba(29,26,22,.13);--tr-peer:.52;--br-peer:.52}
 .bg-dark{--mute:rgba(246,241,231,.72);--faint:rgba(246,241,231,.50);--line:rgba(246,241,231,.14);--knock:#0d0d0d;--solid-mute:rgba(29,26,22,.68);--solid-warn:#8a4b00;--warn:#e8b36a;--plate:rgba(246,241,231,.08);--plate-edge:inset 0 1px 0 rgba(255,250,240,.1);--lift:rgba(246,241,231,.15)}
 .scene{position:absolute;left:0;top:0;width:1920px;height:1080px;background:var(--ground);overflow:hidden;transform-origin:0 0}
@@ -393,7 +419,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .bg-dark .cap-title,.bg-light .cap-title,.bg-dark .cap-line,.bg-light .cap-line{color:var(--ink);text-shadow:none}
 .l-list .quiet-utils{right:122.1px;top:auto;bottom:112px;flex-direction:column;align-items:flex-end}
 .l-list .quiet-utils .u{flex:none}
-.u-content{position:relative;z-index:2;display:inline-flex;align-items:center;transition:transform 140ms var(--ease)}
+.u-content{position:relative;z-index:2;display:inline-flex;align-items:center}
 .quiet-utils .u-content{transform-origin:50% 50%}
 .l-list .quiet-utils .u-content{flex-direction:row-reverse;transform-origin:100% 50%}
 .l-list .quiet-utils .u-label{position:relative;top:-1px}
@@ -424,7 +450,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .bg-dark .ph-action.is-focus,.bg-light .ph-action.is-focus{background:var(--solid);color:var(--solid-ink)}
 .bg-light .ph-list.is-compact .ph-row::before{background:rgba(29,26,22,.05)}
 .bg-dark .wall-keep,.bg-light .wall-keep{color:var(--ink)}
-.tile-content{position:absolute;top:0;right:0;bottom:0;left:0;border-radius:inherit;transform-origin:50% 50%;transition:opacity 160ms linear,transform var(--t) var(--ease)}
+.tile-content{position:absolute;top:0;right:0;bottom:0;left:0;border-radius:inherit;transform-origin:50% 50%;transition:opacity 160ms linear}
 .f-type .plate{opacity:0}
 .f-type .tile-content{opacity:.62}
 .f-type .tile.is-focus .tile-content{opacity:1;transform:scale(1.06)}
@@ -439,21 +465,32 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .bg-photo.f-type .tile.k-ph .tile-content{opacity:.5}
 /* Region classes are an offline classification, never runtime pixel sampling. */
 .bg-photo{--tr-rest:.66;--br-rest:.66;--tr-peer:.46;--br-peer:.46}
-.bg-photo.tone-light{--tr-a:.30;--tr-b:.18;--br-a:.30;--br-b:.18}
-.bg-photo.tr-mist{--tr-ink:#fffbf4;--tr-rest:.90;--tr-peer:.74;--tr-a:.34;--tr-b:.20;--tr-under:rgba(14,10,6,.48)}
-.bg-photo.br-mist{--br-ink:#fffbf4;--br-rest:.88;--br-peer:.74;--br-a:.34;--br-b:.20;--br-under:rgba(14,10,6,.48)}
+.bg-photo.tr-mist{--tr-ink:#fffbf4;--tr-rest:.90;--tr-peer:.74;--tr-under:rgba(14,10,6,.48)}
+.bg-photo.br-mist{--br-ink:#fffbf4;--br-rest:.88;--br-peer:.74;--br-under:rgba(14,10,6,.48)}
 .bg-photo.tr-dark{--tr-ink:#211a13;--tr-rest:.80;--tr-peer:.62;--tr-under:rgba(255,248,236,.24);--tr-shadow:0 1px 2px rgba(255,248,236,.24)}
 .bg-photo.br-dark{--br-ink:#211a13;--br-rest:.80;--br-peer:.62;--br-under:rgba(255,248,236,.24);--br-shadow:0 1px 2px rgba(255,248,236,.24)}
-.bg-photo.tone-light.tr-mist{--tr-a:.44;--tr-b:.28}
-.ut-tr{background:radial-gradient(ellipse 900px 260px at 1500px 104px,rgba(10,8,6,var(--tr-a)),rgba(10,8,6,var(--tr-b)) 55%,rgba(10,8,6,0))!important}
-.ut-br{background:radial-gradient(ellipse 900px 260px at 1560px 878px,rgba(10,8,6,var(--br-a)),rgba(10,8,6,var(--br-b)) 55%,rgba(10,8,6,0))!important}
-.tr-dark .ut-tr,.br-dark .ut-br,.l-dock .ut-br{display:none}
+/* Each glow is boxed to the part of its ellipse that is on the stage, with the centre restated inside that box. A radial
+   gradient is painted in software on the TV, so a full-stage box cost about 0.9 s on every full repaint for the same pixels.
+   The strength of each glow is written out per wallpaper class instead of through a custom property: the TV's engine builds
+   a new gradient whenever a rule that reads a custom property is restyled, takes it for a changed background and repaints
+   the glow (about 240 ms, plus a fresh decode of the photo under it) although nothing changed. The rules that follow keep
+   the order and weight the custom properties had: light tone, then mist, then both, then the fixed high level. */
+.ut-tr{left:600px;top:0;width:1320px;height:364px;background:radial-gradient(ellipse 900px 260px at 900px 104px,rgba(10,8,6,.20),rgba(10,8,6,.12) 55%,rgba(10,8,6,0))!important}
+.ut-br{left:660px;top:618px;width:1260px;height:462px;background:radial-gradient(ellipse 900px 260px at 900px 260px,rgba(10,8,6,.20),rgba(10,8,6,.12) 55%,rgba(10,8,6,0))!important}
+.tone-light .ut-tr{background:radial-gradient(ellipse 900px 260px at 900px 104px,rgba(10,8,6,.30),rgba(10,8,6,.18) 55%,rgba(10,8,6,0))!important}
+.tone-light .ut-br{background:radial-gradient(ellipse 900px 260px at 900px 260px,rgba(10,8,6,.30),rgba(10,8,6,.18) 55%,rgba(10,8,6,0))!important}
+.tr-mist .ut-tr{background:radial-gradient(ellipse 900px 260px at 900px 104px,rgba(10,8,6,.34),rgba(10,8,6,.20) 55%,rgba(10,8,6,0))!important}
+.br-mist .ut-br{background:radial-gradient(ellipse 900px 260px at 900px 260px,rgba(10,8,6,.34),rgba(10,8,6,.20) 55%,rgba(10,8,6,0))!important}
+.tone-light.tr-mist .ut-tr{background:radial-gradient(ellipse 900px 260px at 900px 104px,rgba(10,8,6,.44),rgba(10,8,6,.28) 55%,rgba(10,8,6,0))!important}
+.bg-photo.ink-tr-mist-high .ut-tr{background:radial-gradient(ellipse 900px 260px at 900px 104px,rgba(10,8,6,.44),rgba(10,8,6,.28) 55%,rgba(10,8,6,0))!important}
+.bg-photo.ink-br-mist-high .ut-br{background:radial-gradient(ellipse 900px 260px at 900px 260px,rgba(10,8,6,.44),rgba(10,8,6,.28) 55%,rgba(10,8,6,0))!important}
+.tr-dark .ut-tr,.br-dark .ut-br,.l-dock .ut-br,.l-grid .ut-br{display:none}
 .bg-photo.l-list .caption{color:var(--tr-ink)}
 .bg-photo.l-list .caption .clock,.bg-photo.l-list .caption .cap-title,.bg-photo.l-list .caption .cap-line{color:var(--tr-ink);text-shadow:var(--tr-shadow)}
 .bg-photo.l-list.has-clock-ink .caption .clock{color:var(--clock-ink);opacity:1;text-shadow:none}
-.bg-photo.l-dock.has-dock-clock-ink .caption .clock{color:var(--dock-clock-ink);opacity:1;text-shadow:none}
-.bg-photo.l-dock.tl-mist .shade{background:radial-gradient(ellipse 560px 200px at 188px 104px,rgba(10,8,6,.24),rgba(10,8,6,.14) 55%,rgba(10,8,6,0)),linear-gradient(to bottom,rgba(4,10,12,.32),rgba(4,10,12,.14) 150px,rgba(4,10,12,0))}
-.bg-photo.l-dock.tone-light.tl-mist .shade{background:radial-gradient(ellipse 560px 200px at 188px 104px,rgba(10,8,6,.24),rgba(10,8,6,.14) 55%,rgba(10,8,6,0)),linear-gradient(to bottom,rgba(4,10,12,.42),rgba(4,10,12,.2) 160px,rgba(4,10,12,0))}
+.bg-photo.l-dock.has-dock-clock-ink .caption .clock,.bg-photo.l-grid.has-dock-clock-ink .caption .clock{color:var(--dock-clock-ink);opacity:1;text-shadow:none}
+.bg-photo.l-dock.tl-mist .shade,.bg-photo.l-grid.tl-mist .shade{background:radial-gradient(ellipse 560px 200px at 188px 104px,rgba(10,8,6,.24),rgba(10,8,6,.14) 55%,rgba(10,8,6,0)),linear-gradient(to bottom,rgba(4,10,12,.32),rgba(4,10,12,.14) 150px,rgba(4,10,12,0))}
+.bg-photo.l-dock.tone-light.tl-mist .shade,.bg-photo.l-grid.tone-light.tl-mist .shade{background:radial-gradient(ellipse 560px 200px at 188px 104px,rgba(10,8,6,.24),rgba(10,8,6,.14) 55%,rgba(10,8,6,0)),linear-gradient(to bottom,rgba(4,10,12,.42),rgba(4,10,12,.2) 160px,rgba(4,10,12,0))}
 .quiet-utils{--u-ink:var(--tr-ink);--u-rest:var(--tr-rest);--u-peer:var(--tr-peer);--u-under:var(--tr-under);--u-shadow:var(--tr-shadow)}
 .l-list .quiet-utils{--u-ink:var(--br-ink);--u-rest:var(--br-rest);--u-peer:var(--br-peer);--u-under:var(--br-under);--u-shadow:var(--br-shadow)}
 .quiet-utils .u{color:var(--u-ink);opacity:var(--u-rest);text-shadow:var(--u-shadow)}
@@ -469,22 +506,20 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 /* Generated photo-family inks apply only to unlocked Home palettes. */
 .bg-photo.has-adaptive-ink .home{--ink:var(--home-app-ink);--ph-ink:var(--home-app-ink);color:var(--home-app-ink)}
 .bg-photo.has-adaptive-ink.l-list .caption .clock{color:var(--tr-clock-ink)}
-.bg-photo.has-adaptive-ink.l-dock .caption .clock{color:var(--tl-clock-ink)}
+.bg-photo.has-adaptive-ink.l-dock .caption .clock,.bg-photo.has-adaptive-ink.l-grid .caption .clock{color:var(--tl-clock-ink)}
 .bg-photo.has-adaptive-ink.l-list.tr-dark .caption .clock{opacity:1;text-shadow:var(--tr-shadow)}
-.bg-photo.has-adaptive-ink.l-dock.adaptive-tl-dark .caption .clock{opacity:1;text-shadow:var(--tl-shadow)}
-.bg-photo.has-adaptive-ink.l-dock.adaptive-tl-dark.tr-dark .shade{display:none}
+.bg-photo.has-adaptive-ink.l-dock.adaptive-tl-dark .caption .clock,.bg-photo.has-adaptive-ink.l-grid.adaptive-tl-dark .caption .clock{opacity:1;text-shadow:var(--tl-shadow)}
+.bg-photo.has-adaptive-ink.l-dock.adaptive-tl-dark.tr-dark .shade,.bg-photo.has-adaptive-ink.l-grid.adaptive-tl-dark.tr-dark .shade{display:none}
 .has-adaptive-ink .quiet-utils{--u-rest-ink:var(--tr-rest-ink);--u-peer-ink:var(--tr-peer-ink)}
 .has-adaptive-ink.l-list .quiet-utils{--u-rest-ink:var(--br-rest-ink);--u-peer-ink:var(--br-peer-ink)}
 .has-adaptive-ink .quiet-utils .u{color:var(--u-rest-ink);transition:opacity 140ms linear,color 140ms linear}
 .has-adaptive-ink .quiet-utils.is-awake .u{color:var(--u-peer-ink)}
 .has-adaptive-ink .quiet-utils .u.is-focus{color:var(--u-ink)}
 /* Fixed regional support levels are resolved offline with each photo. */
-.bg-photo.ink-tr-mist-high{--tr-a:.44!important;--tr-b:.28!important}
-.bg-photo.ink-br-mist-high{--br-a:.44!important;--br-b:.28!important}
-.bg-photo.l-dock.ink-tl-mist-high .shade{background:radial-gradient(ellipse 560px 200px at 188px 104px,rgba(10,8,6,.44),rgba(10,8,6,.28) 55%,rgba(10,8,6,0)),linear-gradient(to bottom,rgba(4,10,12,.32),rgba(4,10,12,.14) 150px,rgba(4,10,12,0))!important}
-.bg-photo.l-dock.ink-tl-dark-halo .shade{display:block!important;background:radial-gradient(ellipse 560px 200px at 188px 104px,rgba(255,252,248,.12),rgba(255,252,248,.06) 55%,rgba(255,252,248,0))!important}
-.bg-photo.ink-tr-dark-halo .ut-tr{display:block;background:radial-gradient(ellipse 900px 260px at 1500px 104px,rgba(255,252,248,.12),rgba(255,252,248,.06) 55%,rgba(255,252,248,0))!important}
-.bg-photo.l-list.ink-br-dark-halo .ut-br{display:block;background:radial-gradient(ellipse 900px 260px at 1560px 878px,rgba(255,252,248,.12),rgba(255,252,248,.06) 55%,rgba(255,252,248,0))!important}
+.bg-photo.l-dock.ink-tl-mist-high .shade,.bg-photo.l-grid.ink-tl-mist-high .shade{background:radial-gradient(ellipse 560px 200px at 188px 104px,rgba(10,8,6,.44),rgba(10,8,6,.28) 55%,rgba(10,8,6,0)),linear-gradient(to bottom,rgba(4,10,12,.32),rgba(4,10,12,.14) 150px,rgba(4,10,12,0))!important}
+.bg-photo.l-dock.ink-tl-dark-halo .shade,.bg-photo.l-grid.ink-tl-dark-halo .shade{display:block!important;background:radial-gradient(ellipse 560px 200px at 188px 104px,rgba(255,252,248,.12),rgba(255,252,248,.06) 55%,rgba(255,252,248,0))!important}
+.bg-photo.ink-tr-dark-halo .ut-tr{display:block;background:radial-gradient(ellipse 900px 260px at 900px 104px,rgba(255,252,248,.12),rgba(255,252,248,.06) 55%,rgba(255,252,248,0))!important}
+.bg-photo.l-list.ink-br-dark-halo .ut-br{display:block;background:radial-gradient(ellipse 900px 260px at 900px 260px,rgba(255,252,248,.12),rgba(255,252,248,.06) 55%,rgba(255,252,248,0))!important}
 .appearance{position:absolute;z-index:3;top:0;right:0;bottom:0;left:0;color:var(--ink);pointer-events:none}
 .settings-back{position:absolute;left:124px;top:60px;pointer-events:auto}
 .settings-title{position:absolute;left:140px;top:132px;font-size:56px;line-height:68px;font-weight:500;letter-spacing:-1.6px}
@@ -496,6 +531,12 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .setting-choice.is-focus{background:var(--solid);color:var(--solid-ink)}
 .setting-choice.is-disabled{color:var(--faint)}
 .setting-choice.is-disabled.is-focus{color:var(--solid-mute)}
+.setting-choice.is-info{min-height:60px;padding-top:6px;padding-bottom:6px;font-size:30px;line-height:40px;cursor:default}
+.setting-value{margin-left:auto;padding-left:24px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;color:var(--mute)}
+.setting-choice.is-focus .setting-value{color:var(--solid-mute)}
+.setting-meter{flex:1;height:10px;margin-left:24px;border-radius:5px;background:var(--faint);overflow:hidden}
+.setting-meter>span{display:block;height:100%;border-radius:5px;background:currentColor}
+.setting-level{min-width:64px;padding-left:16px;text-align:right}
 .setting-copy{min-width:0;display:flex;flex-direction:column}
 .setting-name{display:block;white-space:nowrap}
 .setting-tick{display:flex;align-items:center;justify-content:center;flex:none;width:30px;height:32px;margin-left:0}
@@ -512,7 +553,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .is-horizontal .setting-tick .ico{width:26px;height:26px}
 .section-material .setting-choice:last-child{flex:1.4}
 .detail-background .section-rotation .setting-choice{padding-left:128px}
-.detail-layout .setting-section+.setting-section,.detail-focus .setting-section+.setting-section{margin-top:64px}
+.detail-focus .setting-section+.setting-section{margin-top:64px}
+.detail-layout .setting-section+.setting-section{margin-top:36px}
 .detail-typography .setting-choice,.detail-rotation .setting-choice{min-height:88px}
 .detail-typography .appearance-rows,.detail-rotation .appearance-rows,.detail-samsung .appearance-rows{top:260px}
 .setting-choice.has-description{min-height:120px}
@@ -547,7 +589,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .at-appearance .plate.on-sel .plate-fill,.at-wallpaper .plate.on-sel .plate-fill{background:var(--plate);box-shadow:var(--plate-edge)}
 
 /* Header utilities share Type/Glass focus; commands keep their solid focus. */
-.s-head .btn,.header-utils .u{position:relative;background:none;color:var(--mute);box-shadow:none;transition:transform 140ms var(--ease),color 140ms linear}
+.s-head .btn,.header-utils .u{position:relative;background:none;color:var(--mute);box-shadow:none;transition:color 140ms linear}
 .s-head.is-awake .btn,.header-utils.is-awake .wall-keep{color:var(--faint)}
 .s-head .btn.is-focus,.header-utils .u.is-focus{background:none;color:var(--ink);text-shadow:none}
 .s-head .btn.is-idle{color:var(--faint)}
@@ -640,3 +682,54 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .l-list .quiet-utils.is-text .u-content>*+*{margin-left:0;margin-right:0}
 .quiet-utils.is-text .u-content>*+*{margin-left:0}
 .l-list .quiet-utils.is-text .u .u-content>*+*{margin-right:0}
+
+/* ---------- Grid layout: Recently watched cards above a scrolling apps grid ---------- */
+.gh,.gh-empty{display:none}
+/* The grid is stacked above the Home controls (z-index 3). They never overlap on screen, but while a tile animates the
+   engine treats anything stacked above it as overlapping, and moved the controls to a new layer and back on every
+   focus move, repainting the photo under them twice. */
+.l-grid .gh{display:block;position:absolute;z-index:4;left:100px;top:150px;width:1720px;height:930px;overflow:hidden}
+.l-grid .dock,.l-grid .cue,.l-grid .dock-action{display:none}
+.gh-in{position:absolute;left:0;top:0;width:1720px;height:930px;transition:transform 200ms var(--ease);will-change:transform}
+.gh-label{position:absolute;left:0;top:0;white-space:nowrap;font-size:26px;line-height:32px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);text-shadow:0 1px 2px rgba(0,0,0,.3)}
+.bg-light .gh-label,.bg-dark .gh-label{text-shadow:none}
+.gh-t,.gh-card{position:absolute;left:0;top:0;width:218px;height:218px}
+.gh-card{width:400px;height:240px}
+/* Each face and ring keeps its own layer so a focus move scales and fades layers that already exist. Without this the
+   engine ran the transition on the main thread and repainted both tiles, shadow included, on every animation frame. */
+.gh-face{position:absolute;left:0;top:0;right:0;bottom:0;display:block;border-radius:24px;color:var(--ink);transition:transform 160ms var(--ease);will-change:transform}
+.gh-face::after{content:"";position:absolute;left:-8px;top:-8px;right:-8px;bottom:-8px;border:5px solid var(--solid);border-radius:32px;opacity:0;transition:opacity 120ms linear;will-change:opacity}
+.gh-t.is-focus .gh-face{transform:scale(1.06)}
+.gh-card.is-focus .gh-face{transform:scale(1.04)}
+/* A layer is only free while it moves. At rest it has a cost: a face that has been scaled on its own layer is not
+   painted the way it was (it lands on a half-pixel position, or stays painted at its larger size). So main.js marks a
+   tile is-flat once its move has settled: the focused tile for as long as it stays focused, and a tile that lost focus
+   for a moment. A flat tile is painted in place exactly as before, and when the hint returns the engine starts from a
+   fresh painting at the resting size. A ring that is showing at rest is painted in place for the same reason, and the
+   small Home preview behind Settings pages is never navigated, so it keeps the original painting too. */
+.gh-t.is-flat .gh-face,.gh-card.is-flat .gh-face,.gh-t.is-flat .gh-face::after,.gh-card.is-flat .gh-face::after,.gh-t.is-sel .gh-face::after,.gh-card.is-sel .gh-face::after{will-change:auto}
+.at-appearance .gh-face,.at-wallpaper .gh-face,.at-appearance .gh-face::after,.at-wallpaper .gh-face::after{will-change:auto}
+.gh-t.is-focus .gh-face::after,.gh-card.is-focus .gh-face::after{opacity:1}
+.gh-t.is-sel .gh-face::after,.gh-card.is-sel .gh-face::after{opacity:.4}
+.gh-t.is-press .gh-face,.gh-card.is-press .gh-face{animation:press 300ms var(--ease)}
+.t-glass .gh-face{background:linear-gradient(170deg,rgba(255,255,255,.20),rgba(255,255,255,.07) 60%,rgba(255,255,255,.12)),rgba(8,14,18,.30);box-shadow:inset 0 1px 0 rgba(255,255,255,.34),inset 0 0 0 1px rgba(255,255,255,.12),0 6px 18px rgba(0,0,0,.22)}
+.bg-light.t-glass .gh-face{background:rgba(29,26,22,.07);box-shadow:inset 0 0 0 1px rgba(29,26,22,.10)}
+.bg-dark.t-glass .gh-face{background:rgba(246,241,231,.08);box-shadow:inset 0 1px 0 rgba(246,241,231,.14)}
+.t-color .gh-face{box-shadow:inset 0 0 0 1px rgba(255,255,255,.10),0 6px 18px rgba(0,0,0,.28)}
+.t-color .gh-face::before{content:"";position:absolute;left:0;right:0;bottom:0;height:72px;border-radius:0 0 24px 24px;background:linear-gradient(to top,rgba(0,0,0,.32),rgba(0,0,0,0))}
+.gh-t .mark{position:absolute;left:34px;top:30px}
+.a-icons .gh-t .mark{top:40px}
+.a-text .gh-t .mark{display:none}
+.bg-photo .gh-name,.bg-photo .gh-rname{text-shadow:0 1px 3px rgba(0,0,0,.35)}
+.gh-name{position:absolute;left:0;right:0;bottom:16px;padding:0 12px;text-align:center;font-size:26px;line-height:32px;font-family:var(--font-primary-family,Manrope),Arial,sans-serif;font-weight:var(--font-primary-weight,600);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a-icons .gh-name{opacity:0}
+.a-icons .gh-t.is-focus .gh-name{opacity:1}
+.a-text .gh-name{top:93px;bottom:auto;font-size:32px}
+.gh-card .mark{position:absolute;left:36px;top:36px}
+.gh-rname{position:absolute;left:36px;right:36px;bottom:56px;font-size:30px;line-height:38px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gh-resume{position:absolute;left:36px;bottom:24px;display:flex;align-items:center;font-size:22px;line-height:28px;font-weight:600;opacity:.82}
+.gh-resume::before{content:"";width:0;height:0;margin-right:10px;border-left:13px solid currentColor;border-top:8px solid transparent;border-bottom:8px solid transparent}
+.gh-empty{position:absolute;left:140px;top:300px;color:var(--ink)}
+.gh-empty.is-on{display:block;pointer-events:auto}
+.gh-empty p{font-size:64px;line-height:88px;font-weight:600;letter-spacing:-1.8px;margin-bottom:28px}
+@media(prefers-reduced-motion:reduce){.gh-in,.gh-face{transition:none!important;animation:none!important}.gh-face{will-change:auto}}
